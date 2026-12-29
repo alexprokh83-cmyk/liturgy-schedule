@@ -1,4 +1,4 @@
-export const STATUSES = {draft:'Черновик', choice:'На выбор', confirmed:'Подтверждено', cancelled:'Отменено'};
+export const STATUSES = {draft:'Черновик', confirmed:'Подтверждено', cancelled:'Отменено'};
 export const CHURCH_STATUSES = {active:'Действует', construction:'Стройка/Ремонт', closed:'Закрыт'};
 export const LITURGY = 'Лит';
 export const VIGIL = 'В.бд.';
@@ -10,7 +10,17 @@ export const LEGACY_VIGIL = 'Всенощное бдение';
 export const TYPES = [LITURGY, VIGIL, GREAT_VESPERS, EVENT, 'Молебен', 'Литургия Преждеосвященных Даров',
   'Заупокойная лития', 'Великий канон', 'Чин Торжества Православия',
   'Чин Погребения Плащаницы', 'Не указан'];
-export const CHARACTERISTICS = ['Благочинные','Общеепархиальное и Общегородское'];
+export const CHARACTERISTICS = ['Благочинные','Общегор.','Общеепарх.'];
+export const DEFAULT_COLORS = [
+  {code:'Б',name:'Белое',sort_order:10,active:true},
+  {code:'БЗ',name:'Белозолотое',sort_order:20,active:true},
+  {code:'Г',name:'Голубое',sort_order:30,active:true},
+  {code:'З',name:'Зеленое',sort_order:40,active:true},
+  {code:'К',name:'Красное',sort_order:50,active:true},
+  {code:'С',name:'Синее',sort_order:60,active:true},
+  {code:'Ф',name:'Фиолетовое',sort_order:70,active:true},
+  {code:'Ч',name:'Черное',sort_order:80,active:true}
+];
 export const DEFAULT_CATALOG = [
   {id:'svc-liturgy',name:LITURGY,kind:'service',sort_order:10,active:true,default_time:'09:00'},
   {id:'svc-vigil',name:VIGIL,kind:'service',sort_order:20,active:true,default_time:'16:00'},
@@ -24,7 +34,8 @@ export const DEFAULT_CATALOG = [
   {id:'svc-shroud',name:'Чин Погребения Плащаницы',kind:'service',sort_order:100,active:true,default_time:'16:00'},
   {id:'svc-unknown',name:'Не указан',kind:'service',sort_order:110,active:true,default_time:'09:00'},
   {id:'char-blagochinnye',name:'Благочинные',kind:'characteristic',sort_order:200,active:true,default_time:''},
-  {id:'char-common',name:'Общеепархиальное и Общегородское',kind:'characteristic',sort_order:210,active:true,default_time:''}
+  {id:'char-obshchegor',name:'Общегор.',kind:'characteristic',sort_order:210,active:true,default_time:''},
+  {id:'char-obshcheparh',name:'Общеепарх.',kind:'characteristic',sort_order:220,active:true,default_time:''}
 ];
 export const normalizeServiceType = type => type === LEGACY_LITURGY ? LITURGY : type === LEGACY_VIGIL ? VIGIL : type;
 export const LEGACY_EVENT_TYPES = ['Шахматный турнир (внебогослужебное)','Вечер колядок','День церковного певчего','Архиерейская ёлка','Общеепарх'];
@@ -120,7 +131,7 @@ export function generate(rules,year) {
     const id='gen:'+year+':'+rs.map(x=>x.id).sort().join('+');
     const entry={id,date,time:r.time||'09:00',church_id:choice?null:candidates[0],
       service_type:normalizeServiceType(r.service_type),color:'',wine:defaultWine(r.service_type),reading:'',notes:'',
-      status:choice?'choice':'draft',feast:r.feast,candidates,source:'generated',rule_id:r.id,parent_id:null};
+      status:'draft',feast:r.feast,candidates,source:'generated',rule_id:r.id,parent_id:null};
     result.push(entry);
     entry._vigil=rs.some(x=>x.vigil);
   }
@@ -130,11 +141,11 @@ export function generate(rules,year) {
     const explicit=result.some(x=>x.date===date && normalizeServiceType(x.service_type)===VIGIL &&
       (x.feast.includes(e.feast)||e.feast.includes(x.feast)));
     if(!explicit) result.push({...e,id:e.id+':vigil',date,time:'15:00',service_type:VIGIL,
-      wine:0,parent_id:e.id,status:e.status==='choice'?'choice':'draft',feast:e.feast+' · накануне'});
+      wine:0,parent_id:e.id,status:'draft',feast:e.feast+' · накануне'});
   }
   return result.map(({_vigil,...e})=>e);
 }
 export function syncChildren(entries,parent) {
   return entries.map(e=>e.parent_id===parent.id ? {...e,church_id:parent.church_id,
-    status:parent.status==='cancelled'?'cancelled':parent.church_id?'draft':'choice'} : e);
+    status:parent.status==='cancelled'?'cancelled':'draft'} : e);
 }

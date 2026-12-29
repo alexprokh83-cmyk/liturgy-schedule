@@ -28,6 +28,35 @@ revoke all on public.service_catalog from public;
 grant select, insert, update, delete on public.service_catalog to authenticated;
 grant all on public.service_catalog to service_role;
 
+create table if not exists public.color_catalog (
+  code text primary key,
+  name text not null,
+  sort_order integer not null default 100,
+  active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+alter table public.color_catalog enable row level security;
+drop policy if exists "authenticated full access" on public.color_catalog;
+create policy "authenticated full access" on public.color_catalog
+  for all to authenticated using (true) with check (true);
+revoke all on public.color_catalog from anon;
+revoke all on public.color_catalog from public;
+grant select, insert, update, delete on public.color_catalog to authenticated;
+grant all on public.color_catalog to service_role;
+
+insert into public.color_catalog (code,name,sort_order,active) values
+  ('Б','Белое',10,true),
+  ('БЗ','Белозолотое',20,true),
+  ('Г','Голубое',30,true),
+  ('З','Зеленое',40,true),
+  ('К','Красное',50,true),
+  ('С','Синее',60,true),
+  ('Ф','Фиолетовое',70,true),
+  ('Ч','Черное',80,true)
+on conflict do nothing;
+
 alter table public.schedule_entries add column if not exists characteristics jsonb default '[]'::jsonb;
 
 insert into public.service_catalog (id,name,kind,default_time,sort_order,active) values
@@ -43,8 +72,26 @@ insert into public.service_catalog (id,name,kind,default_time,sort_order,active)
   ('svc-shroud','Чин Погребения Плащаницы','service','16:00',100,true),
   ('svc-unknown','Не указан','service','09:00',110,true),
   ('char-blagochinnye','Благочинные','characteristic','',200,true),
-  ('char-common','Общеепархиальное и Общегородское','characteristic','',210,true)
+  ('char-obshchegor','Общегор.','characteristic','',210,true),
+  ('char-obshcheparh','Общеепарх.','characteristic','',220,true)
 on conflict do nothing;
+
+delete from public.service_catalog where id = 'char-common' or name = 'Общеепархиальное и Общегородское';
+
+update public.service_catalog set default_time = coalesce(default_time,'') where id in ('char-obshchegor','char-obshcheparh') and default_time is null;
+
+-- Split the old combined characteristic into the two distinct abbreviations.
+update public.schedule_entries
+set characteristics = (
+  select to_jsonb(array_agg(distinct v order by v))
+  from (
+    select case when x.value = 'Общеепархиальное и Общегородское' then 'Общегор.' else x.value end as v
+    from jsonb_array_elements_text(characteristics) as x(value)
+    union
+    select 'Общеепарх.' where characteristics ? 'Общеепархиальное и Общегородское'
+  ) s
+)
+where characteristics ? 'Общеепархиальное и Общегородское';
 
 -- Existing catalogs created before default_time was added.
 update public.service_catalog set default_time = case id
@@ -78,9 +125,9 @@ alter view public.church_service_days set (security_invoker = true);
 update public.schedule_entries
 set service_type = 'Молебен',
     characteristics = case
-      when characteristics is null then '["Общеепархиальное и Общегородское"]'::jsonb
-      when characteristics ? 'Общеепархиальное и Общегородское' then characteristics
-      else characteristics || '["Общеепархиальное и Общегородское"]'::jsonb
+      when characteristics is null then '["Общегор."]'::jsonb
+      when characteristics ? 'Общегор.' then characteristics
+      else characteristics || '["Общегор."]'::jsonb
     end
 where service_type = 'Общегородской молебен';
 

@@ -21,7 +21,7 @@ test('calendar dates and unresolved movable rules',()=>{
 test('generation groups candidates and links vigils',()=>{
   const entries=generate(seed.rules,2027);
   assert.equal(new Set(entries.map(e=>e.id)).size,entries.length);
-  assert.ok(entries.some(e=>e.status==='choice'&&e.candidates.length>1));
+  assert.ok(entries.some(e=>e.status==='draft'&&e.candidates.length>1&&!e.church_id));
   assert.ok(entries.every(e=>e.candidates.length<=5));
   const parent=entries.find(e=>entries.some(c=>c.parent_id===e.id));
   assert.ok(parent);

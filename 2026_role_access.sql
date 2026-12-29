@@ -47,6 +47,15 @@ create policy "service_catalog write non-bishop" on public.service_catalog for a
   using (lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhiere.zp@ukr.net')
   with check (lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhiere.zp@ukr.net');
 
+-- Color catalog: editor/admin edit; bishop only reads.
+drop policy if exists "authenticated full access" on public.color_catalog;
+drop policy if exists "color_catalog read" on public.color_catalog;
+drop policy if exists "color_catalog write non-bishop" on public.color_catalog;
+create policy "color_catalog read" on public.color_catalog for select to authenticated using (true);
+create policy "color_catalog write non-bishop" on public.color_catalog for all to authenticated
+  using (lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhiere.zp@ukr.net')
+  with check (lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhiere.zp@ukr.net');
+
 -- History: only the administrator reads it. Editors still append their actions;
 -- the bishop is read-only. The log remains append-only.
 drop policy if exists "audit read" on public.audit_log;
