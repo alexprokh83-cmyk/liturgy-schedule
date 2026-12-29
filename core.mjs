@@ -11,7 +11,8 @@ export const TYPES = [LITURGY, VIGIL, O_EP, EVENT, 'Молебен', 'Литур
   'Чин Погребения Плащаницы', 'Общегородской молебен', 'Не указан'];
 export const normalizeServiceType = type => type === LEGACY_LITURGY ? LITURGY : type === LEGACY_VIGIL ? VIGIL : type;
 export const LEGACY_EVENT_TYPES = ['Шахматный турнир (внебогослужебное)','Вечер колядок','День церковного певчего','Архиерейская ёлка','Общеепарх'];
-export const typeLabel = normalizeServiceType;
+export const TYPE_LABELS = {[LITURGY]:'Литургия',[VIGIL]:'Всенощное бдение',[O_EP]:'Обедня / епископская',[EVENT]:'Событие'};
+export const typeLabel = type => { const normalized=normalizeServiceType(type); return TYPE_LABELS[normalized]||normalized||''; };
 export const isEventType = type => type === EVENT || LEGACY_EVENT_TYPES.includes(type);
 export const isLiturgyType = type => normalizeServiceType(type) === LITURGY || type === 'Литургия Преждеосвященных Даров';
 export const isVigilType = type => normalizeServiceType(type) === VIGIL;

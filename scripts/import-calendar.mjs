@@ -39,17 +39,46 @@ const decode=s=>String(s||'')
   .replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Number(n)))
   .replace(/&#x([0-9a-f]+);/gi,(_,n)=>String.fromCodePoint(parseInt(n,16)));
 const clean=s=>decode(String(s||'').replace(/<br\s*\/?>/gi,' ').replace(/<[^>]*>/g,' ')).replace(/\s+/g,' ').replace(/\s+([.,;:!?])/g,'$1').trim();
+const cleanRaw=s=>decode(String(s||'').replace(/<br\s*\/?>/gi,' ').replace(/<[^>]*>/g,' ')).replace(/\s+/g,' ');
 const isoDate=(y,m,d)=>y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');
 const daysInMonth=(y,m)=>new Date(Date.UTC(y,m,0)).getUTCDate();
 
+function parseLifeLine(raw){
+  const marker=raw.match(/<span class="typicon-([^"]+)">/i)?.[1]||'';
+  const minor=/class="minortext/.test(raw);
+  const source=raw.replace(/<span class="typicon-[^"]*">[\s\S]*?<\/span>/i,'');
+  const parts=[];let buffer='';
+  const flush=()=>{const value=cleanRaw(buffer);if(value.trim())parts.push({text:value,class:'plain'});buffer='';};
+  const tokenRe=/<a\b[^>]*class="[^"]*\bcal-main\b[^"]*"[^>]*>([\s\S]*?)<\/a>|<span class="minortext[^"]*">([\s\S]*?)<\/span>|<i>([\s\S]*?)<\/i>|<[^>]+>|[^<]+/gi;
+  for(const m of source.matchAll(tokenRe)){
+    if(m[1]!=null){flush();parts.push({text:clean(m[1]),class:'main'});}
+    else if(m[2]!=null){flush();parts.push({text:clean(m[2]),class:minor?'minor':'plain'});}
+    else if(m[3]!=null){flush();parts.push({text:clean(m[3]),class:'italic'});}
+    else if(m[0].startsWith('<')){/* markup only */}
+    else buffer+=m[0];
+  }
+  flush();
+  if(!minor&&parts.length){
+    const first=parts[0];
+    const abbr=/^\s*([А-Яа-яЁёA-Za-z]{2,15}\.)\s*/.exec(first.text||'');
+    if(abbr){
+      const rest=(first.text||'').slice(abbr[0].length);
+      first.text=abbr[1]+' ';
+      first.class=/^(Блж|Блаж)\.$/i.test(abbr[1])?'abbr-gold':'abbr';
+      if(rest.trim())parts.splice(1,0,{text:' '+rest.trimStart(),class:'plain'});
+    }
+  }
+  const plain=parts.map(p=>p.text).join('').trim();
+  return {marker,minor,bold:!minor&&/^Собор\b/i.test(plain),parts};
+}
 function parseDay(html,date){
   const fastingMatch=html.match(/<span class="(?:headerfast|headernofast)">([\s\S]*?)<\/span>/i);
+  const headingMatch=html.match(/<span class="headerheader">([\s\S]*?)(?:<br\s*\/?>|<\/span>)/i);
+  const heading=clean(headingMatch?.[1]||'');
   const before=html.split(/<p class="pscriptureheader">/i)[0]||html;
   const livesPart=before.split(/<span class="normaltext">/i).slice(1).join('<span class="normaltext">')||'';
-  const lifeLines=livesPart
-    .replace(/<span class="typicon-[^"]*">[\s\S]*?<\/span>/gi,'')
-    .split(/<br\s*\/?>/i).map(clean).filter(Boolean);
-  const title=lifeLines[0]||'';
+  const lines=livesPart.split(/<br\s*\/?>/i).map(parseLifeLine).filter(line=>line.parts.length);
+  const title=JSON.stringify({v:1,heading,lines});
   const after=html.split(/<p class="pscriptureheader">/i)[1]||'';
   const readingsPart=after
     .replace(/<span class="scriptureheader">[\s\S]*?<\/span>/gi,'')
@@ -58,7 +87,7 @@ function parseDay(html,date){
   return {
     ref_date:date,
     calendar_style:style,
-    title:title.slice(0,500),
+    title:title.slice(0,12000),
     fasting:clean(fastingMatch?.[1]||'').slice(0,500),
     readings:readings.slice(0,2000),
     source_url:SOURCE
