@@ -130,7 +130,7 @@ export function generate(rules,year) {
     const choice=r.obligation!=='Жёстко' || candidates.length!==1;
     const id='gen:'+year+':'+rs.map(x=>x.id).sort().join('+');
     const entry={id,date,time:r.time||'09:00',church_id:choice?null:candidates[0],
-      service_type:normalizeServiceType(r.service_type),color:'',wine:defaultWine(r.service_type),reading:'',notes:'',
+      service_type:normalizeServiceType(r.service_type),color:r.color||'',wine:Number.isInteger(r.wine)?r.wine:defaultWine(r.service_type),reading:'',notes:'',
       status:'draft',feast:r.feast,candidates,source:'generated',rule_id:r.id,parent_id:null};
     result.push(entry);
     entry._vigil=rs.some(x=>x.vigil);

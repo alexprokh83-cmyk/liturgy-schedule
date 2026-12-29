@@ -15,6 +15,14 @@ export async function buildVendor(){
     outfile:output
   });
   console.log('Vendor updated: '+output);
+  const html2canvasOutput=join(root,'vendor','html2canvas.mjs');
+  await build({
+    entryPoints:[join(root,'node_modules','html2canvas','dist','html2canvas.esm.js')],
+    bundle:true,format:'esm',minify:true,target:'es2020',legalComments:'none',
+    banner:{js:'/* html2canvas, MIT License. Bundled for browser image export. */'},
+    outfile:html2canvasOutput
+  });
+  console.log('Vendor updated: '+html2canvasOutput);
   return output;
 }
 

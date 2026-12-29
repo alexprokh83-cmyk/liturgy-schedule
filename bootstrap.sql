@@ -23,7 +23,9 @@ create table if not exists public.rules (
   obligation text not null,
   notes text not null default '',
   easter_offset integer,
-  reviewed boolean not null default false
+  reviewed boolean not null default false,
+  color text not null default '',
+  wine integer check (wine is null or (wine between 0 and 10))
 );
 create table if not exists public.schedule_entries (
   id text primary key,
