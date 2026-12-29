@@ -1,4 +1,4 @@
-export const STATUSES = {draft:'Черновик', confirmed:'Подтверждено', cancelled:'Отменено'};
+export const STATUSES = {draft:'Черновик', choice:'На выбор', confirmed:'Подтверждено', cancelled:'Отменено'};
 export const CHURCH_STATUSES = {active:'Действует', construction:'Стройка/Ремонт', closed:'Закрыт'};
 export const LITURGY = 'Лит';
 export const VIGIL = 'В.бд.';
@@ -20,6 +20,29 @@ export const DEFAULT_COLORS = [
   {code:'С',name:'Синее',sort_order:60,active:true},
   {code:'Ф',name:'Фиолетовое',sort_order:70,active:true},
   {code:'Ч',name:'Черное',sort_order:80,active:true}
+];
+export const DEFAULT_DISTRICTS = [
+  {name:'Андреевское',sort_order:10,active:true},
+  {name:'Покровское',sort_order:20,active:true},
+  {name:'Никольское',sort_order:30,active:true},
+  {name:'Больничное',sort_order:40,active:true},
+  {name:'Воскресенское',sort_order:50,active:true},
+  {name:'Монастырское',sort_order:60,active:true},
+  {name:'Вольнянское',sort_order:70,active:true},
+  {name:'Новониколаевское',sort_order:80,active:true},
+  {name:'ЗП Районное',sort_order:90,active:true}
+];
+export const DEFAULT_CHURCH_KINDS = [
+  {name:'Храм',sort_order:10,active:true},
+  {name:'Собор',sort_order:20,active:true},
+  {name:'Монастырь',sort_order:30,active:true},
+  {name:'Памятное место',sort_order:40,active:true},
+  {name:'Часовня',sort_order:50,active:true},
+  {name:'Тюремный храм',sort_order:60,active:true},
+  {name:'Домовый храм / резиденция',sort_order:70,active:true},
+  {name:'Община (без здания)',sort_order:80,active:true},
+  {name:'Храм (строящийся)',sort_order:90,active:true},
+  {name:'Памятный знак',sort_order:100,active:true}
 ];
 export const DEFAULT_CATALOG = [
   {id:'svc-liturgy',name:LITURGY,kind:'service',sort_order:10,active:true,default_time:'09:00'},
@@ -131,7 +154,7 @@ export function generate(rules,year) {
     const id='gen:'+year+':'+rs.map(x=>x.id).sort().join('+');
     const entry={id,date,time:r.time||'09:00',church_id:choice?null:candidates[0],
       service_type:normalizeServiceType(r.service_type),color:r.color||'',wine:Number.isInteger(r.wine)?r.wine:defaultWine(r.service_type),reading:'',notes:'',
-      status:'draft',feast:r.feast,candidates,source:'generated',rule_id:r.id,parent_id:null};
+      status:choice?'choice':'draft',feast:r.feast,candidates,source:'generated',rule_id:r.id,parent_id:null};
     result.push(entry);
     entry._vigil=rs.some(x=>x.vigil);
   }

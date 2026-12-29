@@ -21,7 +21,7 @@ test('calendar dates and unresolved movable rules',()=>{
 test('generation groups candidates and links vigils',()=>{
   const entries=generate(seed.rules,2027);
   assert.equal(new Set(entries.map(e=>e.id)).size,entries.length);
-  assert.ok(entries.some(e=>e.status==='draft'&&e.candidates.length>1&&!e.church_id));
+  assert.ok(entries.some(e=>e.status==='choice'&&e.candidates.length>1&&!e.church_id));
   assert.ok(entries.every(e=>e.candidates.length<=5));
   const parent=entries.find(e=>entries.some(c=>c.parent_id===e.id));
   assert.ok(parent);
@@ -60,6 +60,21 @@ test('annual quota limits and exhausted state',()=>{
   assert.equal(isQuotaExhausted({annual_quota:3},2),false);
   assert.equal(isQuotaExhausted({annual_quota:3},3),true);
   assert.equal(isQuotaExhausted({},9),false);
+});
+test('annual quota usage resets on January 1 and keeps the annual limit',()=>{
+  const rows=[
+    {church_id:'a',date:'2026-12-31',status:'confirmed',service_type:LITURGY},
+    {church_id:'a',date:'2027-01-01',status:'draft',service_type:LITURGY},
+    {church_id:'a',date:'2027-01-02',status:'choice',service_type:LITURGY},
+    {church_id:'a',date:'2027-01-03',status:'cancelled',service_type:LITURGY}
+  ];
+  const dec=stats('a',rows,2026,'2027-01-02');
+  const jan=stats('a',rows,2027,'2027-01-02');
+  assert.equal(dec.count,1);
+  assert.equal(jan.count,2);
+  assert.equal(isQuotaExhausted({annual_quota:2},jan.count),true);
+  assert.equal(isQuotaExhausted({annual_quota:2},dec.count),false);
+  assert.equal(isQuotaExhausted({annual_quota:3},stats('a',rows,2028,'2028-01-01').count),false);
 });
 
 test('events are not services and short type labels are normalized',()=>{

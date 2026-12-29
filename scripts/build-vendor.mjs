@@ -23,6 +23,14 @@ export async function buildVendor(){
     outfile:html2canvasOutput
   });
   console.log('Vendor updated: '+html2canvasOutput);
+  const docxOutput=join(root,'vendor','docx.mjs');
+  await build({
+    entryPoints:[join(root,'node_modules','docx','dist','index.mjs')],
+    bundle:true,format:'esm',minify:true,target:'es2020',legalComments:'none',
+    banner:{js:'/* docx, MIT License. Bundled for browser Word export. */'},
+    outfile:docxOutput
+  });
+  console.log('Vendor updated: '+docxOutput);
   return output;
 }
 

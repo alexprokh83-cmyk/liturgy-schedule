@@ -15,7 +15,7 @@ if(/^sb_secret_|service_role/i.test(anonKey))throw Error('В клиентску�
 
 await buildVendor();
 
-const files=['index.html','app.mjs','core.mjs','style.css',join('vendor','supabase-js.mjs'),join('vendor','html2canvas.mjs')];
+const files=['index.html','app.mjs','core.mjs','style.css',join('vendor','supabase-js.mjs'),join('vendor','html2canvas.mjs'),join('vendor','docx.mjs')];
 for(const optional of ['_headers','robots.txt','favicon.svg']){
   try{await access(join(root,optional),constants.F_OK);files.push(optional);}catch{}
 }

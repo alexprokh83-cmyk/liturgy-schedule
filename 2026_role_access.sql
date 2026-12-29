@@ -1,5 +1,6 @@
 -- Role access for the three app users. Run after 2026_service_catalog.sql.
--- Bishop is read-only; editor edits; administrator also sees history and manages the calendar.
+-- Bishop is read-only here; the separate month blessing is performed by bless_schedule_month (2026_blessing.sql).
+-- Editor edits; administrator also sees history and manages the calendar.
 -- Idempotent.
 
 begin;

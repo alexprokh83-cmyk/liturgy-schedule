@@ -1,10 +1,4 @@
--- Remove the obsolete "На выбор" status; existing such rows become drafts.
--- Run once in Supabase SQL Editor. Idempotent.
-
-begin;
-
-update public.schedule_entries
-set status = 'draft'
-where status = 'choice';
-
-commit;
+-- Статус «На выбор» возвращён в интерфейс и генератор.
+-- Этот файл больше не нужен: он переводил существующие строки «На выбор»
+-- в «Черновик». Не запускайте его, иначе статус снова пропадёт.
+-- Оставлен в репозитории только для истории.

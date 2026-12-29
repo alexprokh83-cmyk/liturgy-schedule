@@ -6,6 +6,8 @@ const root=dirname(fileURLToPath(import.meta.url));
 const files={'/':'index.html','/index.html':'index.html','/app.mjs':'app.mjs',
   '/core.mjs':'core.mjs','/config.mjs':'config.mjs','/style.css':'style.css','/seed.json':'seed.json',
   '/vendor/supabase-js.mjs':'vendor/supabase-js.mjs',
+  '/vendor/html2canvas.mjs':'vendor/html2canvas.mjs',
+  '/vendor/docx.mjs':'vendor/docx.mjs',
   '/assets/gerb.webp':'assets/gerb.webp','/assets/gerb-256.webp':'assets/gerb-256.webp',
   '/assets/gerb-64.png':'assets/gerb-64.png','/assets/gerb-192.png':'assets/gerb-192.png'};
 const mime={html:'text/html; charset=utf-8',mjs:'text/javascript; charset=utf-8',

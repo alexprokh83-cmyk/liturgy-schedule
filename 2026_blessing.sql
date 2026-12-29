@@ -1,0 +1,168 @@
+-- Bishop's blessing of a monthly schedule.
+-- Run in Supabase SQL Editor after 2026_service_catalog.sql, 2026_role_access.sql
+-- and 2026_audit_log.sql. Idempotent.
+begin;
+
+create table if not exists public.schedule_blessings (
+  year integer not null check (year between 1900 and 2099),
+  month integer not null check (month between 1 and 12),
+  blessed_at timestamptz not null default now(),
+  blessed_by uuid,
+  blessed_email text not null default '',
+  services_count integer not null default 0,
+  choice_count integer not null default 0,
+  events_count integer not null default 0,
+  empty_count integer not null default 0,
+  primary key (year, month)
+);
+
+alter table public.schedule_blessings enable row level security;
+
+drop policy if exists "schedule_blessings read" on public.schedule_blessings;
+create policy "schedule_blessings read" on public.schedule_blessings
+  for select to authenticated using (true);
+
+revoke all on public.schedule_blessings from anon;
+revoke all on public.schedule_blessings from public;
+grant select on public.schedule_blessings to authenticated;
+grant all on public.schedule_blessings to service_role;
+
+create or replace function public.bless_schedule_month(
+  p_year integer,
+  p_month integer,
+  p_apply boolean default false
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_email text := lower(coalesce(auth.jwt() ->> 'email',''));
+  v_start date;
+  v_end date;
+  v_services integer := 0;
+  v_choices integer := 0;
+  v_events integer := 0;
+  v_empty integer := 0;
+  v_blessed_at timestamptz;
+  v_existing timestamptz;
+  v_entity text;
+begin
+  if v_email <> 'arhiere.zp@ukr.net' then
+    raise exception 'Благословить график может только архиерей.' using errcode = '42501';
+  end if;
+  if p_year is null or p_month is null or p_year < 1900 or p_year > 2099 or p_month < 1 or p_month > 12 then
+    raise exception 'Некорректный месяц или год.';
+  end if;
+
+  v_start := make_date(p_year, p_month, 1);
+  v_end := (v_start + interval '1 month')::date;
+
+  with month_rows as (
+    select e.*,
+      (coalesce(btrim(e.service_type),'') = ''
+       and e.church_id is null
+       and coalesce(btrim(e.feast),'') = ''
+       and coalesce(btrim(e.reading),'') = ''
+       and coalesce(btrim(e.notes),'') = ''
+       and coalesce(array_length(e.candidates,1),0) = 0) as is_empty,
+      (coalesce(btrim(e.service_type),'') <> ''
+       and (
+         e.service_type in (
+           'Событие',
+           'Шахматный турнир (внебогослужебное)',
+           'Вечер колядок',
+           'День церковного певчего',
+           'Архиерейская ёлка',
+           'Общеепарх'
+         )
+         or exists (
+           select 1 from public.service_catalog sc
+           where sc.kind = 'event' and sc.name = e.service_type
+         )
+       )) as is_event
+    from public.schedule_entries e
+    where e.date >= v_start and e.date < v_end
+  )
+  select
+    count(*) filter (where is_empty),
+    count(*) filter (where not is_empty and not is_event and status in ('draft','choice')),
+    count(*) filter (where not is_empty and not is_event and status = 'choice'),
+    count(*) filter (where not is_empty and is_event and status in ('draft','choice'))
+  into v_empty, v_services, v_choices, v_events
+  from month_rows;
+
+  select blessed_at into v_existing
+  from public.schedule_blessings
+  where year = p_year and month = p_month;
+
+  v_entity := p_year::text || '-' || lpad(p_month::text, 2, '0');
+
+  if p_apply then
+    delete from public.schedule_entries e
+    where e.date >= v_start and e.date < v_end
+      and coalesce(btrim(e.service_type),'') = ''
+      and e.church_id is null
+      and coalesce(btrim(e.feast),'') = ''
+      and coalesce(btrim(e.reading),'') = ''
+      and coalesce(btrim(e.notes),'') = ''
+      and coalesce(array_length(e.candidates,1),0) = 0;
+
+    update public.schedule_entries
+      set status = 'confirmed'
+      where date >= v_start and date < v_end
+        and status in ('draft','choice');
+
+    v_blessed_at := now();
+
+    insert into public.schedule_blessings
+      (year, month, blessed_at, blessed_by, blessed_email, services_count, choice_count, events_count, empty_count)
+    values
+      (p_year, p_month, v_blessed_at, auth.uid(), v_email, v_services, v_choices, v_events, v_empty)
+    on conflict (year, month) do update set
+      blessed_at = excluded.blessed_at,
+      blessed_by = excluded.blessed_by,
+      blessed_email = excluded.blessed_email,
+      services_count = excluded.services_count,
+      choice_count = excluded.choice_count,
+      events_count = excluded.events_count,
+      empty_count = excluded.empty_count;
+
+    if to_regclass('public.audit_log') is not null then
+      insert into public.audit_log (user_id, user_email, section, action, entity_id, entity_name, detail, changes)
+      values (
+        auth.uid(), v_email, 'График', 'благословлено', v_entity, v_entity,
+        'Подтверждено служб: ' || v_services ||
+        '; из них выбор храма: ' || v_choices ||
+        '; мероприятий: ' || v_events ||
+        '; удалено пустых строк: ' || v_empty,
+        jsonb_build_object(
+          'services', v_services,
+          'choice', v_choices,
+          'events', v_events,
+          'empty', v_empty
+        )
+      );
+    end if;
+  end if;
+
+  return jsonb_build_object(
+    'year', p_year,
+    'month', p_month,
+    'services', v_services,
+    'choice', v_choices,
+    'events', v_events,
+    'empty', v_empty,
+    'applied', p_apply,
+    'blessed_at', case when p_apply then v_blessed_at else v_existing end
+  );
+end;
+$$;
+
+revoke all on function public.bless_schedule_month(integer, integer, boolean) from public;
+revoke all on function public.bless_schedule_month(integer, integer, boolean) from anon;
+grant execute on function public.bless_schedule_month(integer, integer, boolean) to authenticated;
+grant execute on function public.bless_schedule_month(integer, integer, boolean) to service_role;
+
+commit;
