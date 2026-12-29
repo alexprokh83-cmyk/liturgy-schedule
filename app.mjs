@@ -902,15 +902,22 @@ function schedule(){
 function churchPage(){
   return header('СПРАВОЧНИК','Храмы','Адреса, объекты и сведения для назначения.',can('edit')?button('new-church','+ Храм',true):'')+
     migrationNotice()+
-    '<section class="panel"><div class="filters"><input id="search" placeholder="Поиск по названию и адресу" value="'+esc(search)+'">'+
+    '<section class="panel"><div class="filters"><input id="search" placeholder="Поиск по названию, адресу, благочинию, примечанию" value="'+esc(search)+'">'+
     '<label>Состояние<select id="state-filter">'+option('all','Все',stateFilter)+Object.entries(CHURCH_STATUSES).map(([k,v])=>option(k,v,stateFilter)).join('')+'</select></label></div><div id="church-list">'+churchList()+'</div></section>';
 }
 function churchList(){
   const q=search.toLowerCase();
-  return data.churches.filter(c=>(c.name+' '+c.address+' '+c.id).toLowerCase().includes(q)&&(stateFilter==='all'||churchState(c)===stateFilter)).map(c=>{
-    const s=stats(c.id,data.entries,year,today), exhausted=quotaExhausted(c,s.count);
-    return '<button type="button" class="listrow clickable '+(exhausted?'quota-exhausted':'')+'" data-church="'+esc(c.id)+'"><div><b>'+esc(c.name)+'</b> '+stateBadge(c)+'<small>'+esc(c.address)+'</small></div><div class="listend"><small>'+quotaText(c,s.count)+(exhausted?' · квота исчерпана':'')+' · '+esc(lastLabel(s.last))+'</small></div></button>';
-  }).join('')||'<p class="muted pad">Ничего не найдено.</p>';
+  const rows=data.churches.filter(c=>(c.name+' '+c.address+' '+(c.district||'')+' '+(c.notes||'')+' '+c.id).toLowerCase().includes(q)&&(stateFilter==='all'||churchState(c)===stateFilter));
+  if(!rows.length)return '<div class="cat-empty">Ничего не найдено.</div>';
+  return '<div class="tablewrap"><table class="catalog-table church-table"><thead><tr><th>Название</th><th>Адрес</th><th>Благочиние</th><th>Квота</th><th>Вино по умолчанию</th><th>Состояние</th><th>Примечание</th></tr></thead><tbody>'+
+    rows.map(c=>{
+      const s=stats(c.id,data.entries,year,today),exhausted=quotaExhausted(c,s.count);
+      return '<tr class="'+(exhausted?'quota-exhausted':'')+'">'+
+        '<td><button type="button" class="tablelink" data-church="'+esc(c.id)+'">'+esc(c.name)+'</button></td>'+
+        '<td>'+esc(c.address||'—')+'</td><td>'+esc(c.district||'—')+'</td>'+
+        '<td class="cat-time">'+esc(quotaText(c,s.count))+(exhausted?'<small class="cat-subline">квота исчерпана</small>':'')+'</td>'+
+        '<td class="cat-order">'+esc(wineFor(c))+'</td><td>'+stateBadge(c)+'</td><td>'+esc(c.notes||'—')+'</td></tr>';
+    }).join('')+'</tbody></table></div>';
 }
 function statsServiceEntries(entries){return entries.filter(e=>e.status!=='cancelled'&&!isEventType(e.service_type));}
 function statsEventEntries(entries){return entries.filter(e=>e.status!=='cancelled'&&isEventType(e.service_type));}

@@ -128,6 +128,8 @@ tbody tr:last-child td{border-bottom:0}
 .catalog-table tbody tr:hover{background:#F8FBFF}
 .catalog-table .tablelink{border:0;background:transparent;padding:0;font:inherit;font-weight:700;color:#1F416D;text-align:left;cursor:pointer}
 .catalog-table .tablelink:hover{color:#1B4B8F;text-decoration:underline}
+.church-table tr.quota-exhausted td{background:#F4F2EC;color:#7E8A99}
+.church-table tr.quota-exhausted .tablelink{color:#7E8A99}
 .cat-subline{display:block;margin-top:2px;color:#7A8FA9;font-size:11px;font-weight:400}
 .cat-time{font-weight:700;color:#234B7D;font-variant-numeric:tabular-nums;white-space:nowrap}
 .cat-order{color:#7186A1;font-variant-numeric:tabular-nums;white-space:nowrap}
