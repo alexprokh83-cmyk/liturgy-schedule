@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {easter,ruleDate,generate,stats,defaultWine,LITURGY,VIGIL,syncChildren,formatDate,quotaLimit,isQuotaExhausted,upcomingMandatoryService} from './core.mjs';
+import {easter,ruleDate,generate,stats,defaultWine,LITURGY,VIGIL,O_EP,EVENT,syncChildren,formatDate,quotaLimit,isQuotaExhausted,upcomingMandatoryService,isEventType,isLiturgyType,normalizeServiceType} from './core.mjs';
 const seed=JSON.parse(readFileSync(new URL('./seed.json',import.meta.url),'utf8'));
 test('seed references and archive boundary',()=>{
   const ids=new Set(seed.churches.map(c=>c.id));
@@ -60,6 +60,27 @@ test('annual quota limits and exhausted state',()=>{
   assert.equal(isQuotaExhausted({annual_quota:3},2),false);
   assert.equal(isQuotaExhausted({annual_quota:3},3),true);
   assert.equal(isQuotaExhausted({},9),false);
+});
+
+test('events are not services and short type labels are normalized',()=>{
+  const rows=[
+    {church_id:'a',date:'2027-01-01',status:'confirmed',service_type:EVENT},
+    {church_id:'a',date:'2027-01-02',status:'confirmed',service_type:LITURGY},
+    {church_id:'a',date:'2027-01-03',status:'confirmed',service_type:O_EP},
+    {church_id:'a',date:'2027-01-04',status:'confirmed',service_type:'Литургия'}
+  ];
+  assert.deepEqual(stats('a',rows,2027,'2027-01-31'),{count:3,last:'2027-01-04'});
+  assert.equal(isEventType(EVENT),true);
+  assert.equal(isEventType(LITURGY),false);
+  assert.equal(isLiturgyType('Литургия'),true);
+  assert.equal(isLiturgyType(LITURGY),true);
+  assert.equal(defaultWine('Литургия'),1);
+  assert.equal(defaultWine(LITURGY),1);
+  assert.equal(defaultWine('Всенощное бдение'),0);
+  assert.equal(normalizeServiceType('Литургия'),LITURGY);
+  assert.equal(normalizeServiceType('Всенощное бдение'),VIGIL);
+  const event={id:'event',church_id:'a',date:'2027-01-05',status:'confirmed',service_type:EVENT};
+  assert.equal(upcomingMandatoryService('a','2027-01-01',31,[],[event]),null);
 });
 
 test('upcoming mandatory service combines hard rules and non-cancelled entries',()=>{

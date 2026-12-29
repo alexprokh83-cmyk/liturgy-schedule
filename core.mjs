@@ -1,14 +1,24 @@
 export const STATUSES = {draft:'Черновик', choice:'На выбор', confirmed:'Подтверждено', cancelled:'Отменено'};
 export const CHURCH_STATUSES = {active:'Действует', construction:'Стройка/Ремонт', closed:'Закрыт'};
-export const LITURGY = 'Литургия';
-export const VIGIL = 'Всенощное бдение';
-export const TYPES = [LITURGY, VIGIL, 'Молебен', 'Литургия Преждеосвященных Даров',
+export const LITURGY = 'Лит';
+export const VIGIL = 'В.бд.';
+export const O_EP = 'О/еп';
+export const EVENT = 'Событие';
+export const LEGACY_LITURGY = 'Литургия';
+export const LEGACY_VIGIL = 'Всенощное бдение';
+export const TYPES = [LITURGY, VIGIL, O_EP, EVENT, 'Молебен', 'Литургия Преждеосвященных Даров',
   'Заупокойная лития', 'Великий канон', 'Чин Торжества Православия',
   'Чин Погребения Плащаницы', 'Общегородской молебен', 'Не указан'];
+export const normalizeServiceType = type => type === LEGACY_LITURGY ? LITURGY : type === LEGACY_VIGIL ? VIGIL : type;
+export const LEGACY_EVENT_TYPES = ['Шахматный турнир (внебогослужебное)','Вечер колядок','День церковного певчего','Архиерейская ёлка','Общеепарх'];
+export const typeLabel = normalizeServiceType;
+export const isEventType = type => type === EVENT || LEGACY_EVENT_TYPES.includes(type);
+export const isLiturgyType = type => normalizeServiceType(type) === LITURGY || type === 'Литургия Преждеосвященных Даров';
+export const isVigilType = type => normalizeServiceType(type) === VIGIL;
 export const BINDING_LABELS = {'Фиксированная':'Фиксированная','Переходящая':'Переходящая'};
 export const OBLIGATION_LABELS = {'Жёстко':'Жёстко','На выбор':'На выбор','По месту':'По месту'};
 export const MANDATORY_OBLIGATION = 'Жёстко';
-export const defaultWine = type => type === LITURGY || type === 'Литургия Преждеосвященных Даров' ? 1 : 0;
+export const defaultWine = type => normalizeServiceType(type) === LITURGY || type === 'Литургия Преждеосвященных Даров' ? 1 : 0;
 export const iso = d => d.toISOString().slice(0,10);
 export const addDays = (s,n) => { const d = new Date(s+'T12:00:00Z'); d.setUTCDate(d.getUTCDate()+n); return iso(d); };
 export const formatDate = s => s ? new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(s+'T12:00:00Z')).replace(' г.',' года') : 'нет данных';
@@ -33,7 +43,7 @@ export function ruleDate(rule,year) {
 export function countsAsService(e) {
   // Записи без типа — это богослужение с незаполненным типом; не считаем только
   // явные внебогослужебные события.
-  return !!e.service_type && !['Шахматный турнир (внебогослужебное)','Вечер колядок','День церковного певчего','Архиерейская ёлка','Общеепарх'].includes(e.service_type);
+  return !!e.service_type && !isEventType(e.service_type);
 }
 export function quotaLimit(church){
   const raw=church?.annual_quota;
@@ -78,7 +88,7 @@ export function generate(rules,year) {
     if(r.binding==='Переходящая' && !r.reviewed) continue;
     const date=ruleDate(r,year);
     if(!date) continue;
-    const key=[date,r.feast,r.service_type,r.obligation].join('|');
+    const key=[date,r.feast,normalizeServiceType(r.service_type),r.obligation].join('|');
     if(!groups.has(key)) groups.set(key,{date,rules:[]});
     groups.get(key).rules.push(r);
   }
@@ -89,7 +99,7 @@ export function generate(rules,year) {
     const choice=r.obligation!=='Жёстко' || candidates.length!==1;
     const id='gen:'+year+':'+rs.map(x=>x.id).sort().join('+');
     const entry={id,date,time:r.time||'09:00',church_id:choice?null:candidates[0],
-      service_type:r.service_type,color:'',wine:defaultWine(r.service_type),reading:'',notes:'',
+      service_type:normalizeServiceType(r.service_type),color:'',wine:defaultWine(r.service_type),reading:'',notes:'',
       status:choice?'choice':'draft',feast:r.feast,candidates,source:'generated',rule_id:r.id,parent_id:null};
     result.push(entry);
     entry._vigil=rs.some(x=>x.vigil);
@@ -97,7 +107,7 @@ export function generate(rules,year) {
   for(const e of [...result]) {
     if(!e._vigil || e.service_type===VIGIL) continue;
     const date=addDays(e.date,-1);
-    const explicit=result.some(x=>x.date===date && x.service_type===VIGIL &&
+    const explicit=result.some(x=>x.date===date && normalizeServiceType(x.service_type)===VIGIL &&
       (x.feast.includes(e.feast)||e.feast.includes(x.feast)));
     if(!explicit) result.push({...e,id:e.id+':vigil',date,time:'15:00',service_type:VIGIL,
       wine:0,parent_id:e.id,status:e.status==='choice'?'choice':'draft',feast:e.feast+' · накануне'});

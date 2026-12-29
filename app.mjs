@@ -1,4 +1,4 @@
-import {STATUSES,TYPES,LITURGY,iso,shortDate,stats,generate,syncChildren,quotaLimit,upcomingMandatoryService,BINDING_LABELS,OBLIGATION_LABELS,CHURCH_STATUSES} from './core.mjs';
+import {STATUSES,TYPES,LITURGY,VIGIL,O_EP,EVENT,iso,shortDate,stats,generate,syncChildren,quotaLimit,upcomingMandatoryService,BINDING_LABELS,OBLIGATION_LABELS,CHURCH_STATUSES,normalizeServiceType,typeLabel,isEventType,isLiturgyType,isVigilType,addDays,ruleDate} from './core.mjs';
 import {config} from './config.mjs';
 import {createClient} from './vendor/supabase-js.mjs';
 
@@ -15,7 +15,11 @@ let calendarRefs=new Map(), calendarMonthKey='', calendarMonthLoading=false, cal
 let calendarMeta={checked:false,available:false,loading:false,year:null,count:0,lastUpdate:null,error:''};
 let calendarImport=null, printCalendar=false;
 let sidebarCollapsed=false;
+let scheduleSearch='', saveState='saved', undoDeleteState=null, toastAction=null;
+let churchCombo=null, churchComboAnchor=null;
+let hiddenDays=new Set(), hiddenSuggestions=new Set();
 try{sidebarCollapsed=localStorage.getItem('liturgy-sidebar-collapsed')==='1';}catch{}
+try{if(window.matchMedia('(max-width:1400px)').matches)sidebarCollapsed=true;}catch{}
 try{const saved=Number(localStorage.getItem('liturgy-warning-days-v2'));if(Number.isFinite(saved)&&saved>=1&&saved<=365)warningDays=Math.round(saved);}catch{}
 const authKey=()=>config.anonKey||config.publishableKey||'';
 const emptyData=()=>({churches:[],rules:[],entries:[]});
@@ -32,8 +36,20 @@ const monthPrefix=()=>year+'-'+String(month).padStart(2,'0');
 const lastLabel=value=>value?shortDate(value):'нет данных';
 const slotKey=e=>[e.date,e.time,e.church_id||'',e.service_type].join('|');
 let toastTimer;
-function toast(s){const el=document.querySelector('#toast');el.textContent=s;el.classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('visible'),4200);}
+function toast(s,action=null){
+  const el=document.querySelector('#toast');
+  el.innerHTML=esc(s)+(action?' <button type="button" class="toast-action" data-toast-action="'+esc(action.id)+'">'+esc(action.label)+'</button>':'');
+  el.classList.add('visible');clearTimeout(toastTimer);
+  toastAction=action;
+  toastTimer=setTimeout(()=>{el.classList.remove('visible');toastAction=null;},action?7000:4200);
+}
 function error(e){toast(e.message||String(e));}
+function setSaveState(state){
+  saveState=state;
+  const el=document.querySelector('#save-state');if(!el)return;
+  el.className='savebar '+state;
+  el.innerHTML=state==='saving'?'<span class="savemark">…</span>Сохранение…':state==='error'?'<span class="savemark">!</span>Не удалось сохранить':'<span class="savemark">✓</span>Все изменения сохранены автоматически';
+}
 function setWarningDays(value){const n=Math.max(1,Math.min(365,Math.round(Number(value)||30)));warningDays=n;try{localStorage.setItem('liturgy-warning-days-v2',String(n));}catch{}return n;}
 function quotaFor(c){if(!churchExtrasPresent)return 3;return quotaLimit(c);}
 function quotaText(c,count){const q=quotaFor(c);return q===null?count+' · без квоты':count+' / '+q;}
@@ -46,7 +62,7 @@ function entryDate(){return modal.querySelector('[name="date"]')?.value||monthPr
 function statsFor(c,date){return stats(c.id,data.entries,Number(date.slice(0,4))||year,today);}
 function warningText(w){if(!w)return '';const what=w.kind==='rule'?'обязательная служба':'запланированная служба';return 'Через '+w.days+' дн. '+what+' ('+shortDate(w.date)+')';}
 function warningCompact(w){return '⚠ '+w.days+' дн. ('+shortDate(w.date).slice(0,5)+')';}
-function upcomingFor(c,date){return upcomingMandatoryService(c.id,date,warningDays,data.rules,data.entries,editing?.id||null);}
+function upcomingFor(c,date,excludeId=editing?.id||null){return upcomingMandatoryService(c.id,date,warningDays,data.rules,data.entries,excludeId);}
 function candidateLabel(c){
   const status=churchState(c)==='active'?'':' · '+CHURCH_STATUSES[churchState(c)];
   return c.name+status;
@@ -70,6 +86,7 @@ const AUDIT_FIELDS={
 function auditValue(table,field,value){
   if(field==='state')return CHURCH_STATUSES[value]||value||'—';
   if(field==='status')return STATUSES[value]||value||'—';
+  if(field==='service_type')return typeLabel(value)||'—';
   if(field==='binding')return BINDING_LABELS[value]||value||'—';
   if(field==='obligation')return OBLIGATION_LABELS[value]||value||'—';
   if(field==='church_id')return value?(church(value)?.name||value):'—';
@@ -84,7 +101,7 @@ function auditValue(table,field,value){
 function auditEntity(table,row){
   if(table==='churches')return row.name||row.id;
   if(table==='rules')return row.feast||row.id;
-  return [shortDate(row.date),row.time,row.service_type].filter(Boolean).join(' · ');
+  return [shortDate(row.date),row.time,typeLabel(row.service_type)].filter(Boolean).join(' · ');
 }
 function auditChangeMap(table,oldRow,newRow){
   const out={};
@@ -212,13 +229,15 @@ function ensureCalendarMeta(){
   if(calendarMeta.checked&&calendarMeta.year===year)return;
   loadCalendarMeta(year).catch(()=>{});
 }
-function calendarContent(date){
+function calendarReadings(date){return calendarRefs.get(date)?.readings||'';}
+function readingFor(e){return isEventType(e.service_type)?'':(e.reading||calendarReadings(e.date));}
+function calendarContent(date,includeReadings=false){
   const r=calendarRefs.get(date);
   if(!r)return '<span class="muted">—</span>';
   const parts=[];
   if(r.title)parts.push('<b>'+esc(r.title)+'</b>');
   if(r.fasting)parts.push('<small class="cal-fast">'+esc(r.fasting)+'</small>');
-  if(r.readings)parts.push('<small class="cal-read">'+esc(r.readings)+'</small>');
+  if(includeReadings&&r.readings)parts.push('<small class="cal-read">'+esc(r.readings)+'</small>');
   return parts.join('')||'<span class="muted">—</span>';
 }
 function calendarCell(date){return '<td class="calendar-cell">'+calendarContent(date)+'</td>';}
@@ -343,22 +362,26 @@ async function allRows(table){
   }
 }
 async function commit(next,auditSummary=null){
-  if(config.cloud&&mode!=='supabase')throw Error('Облачные данные недоступны.');
-  if(mode==='supabase'){
-    for(const [key,table] of [['churches','churches'],['rules','rules'],['entries','schedule_entries']]){
-      const old=new Map(data[key].map(x=>[x.id,JSON.stringify(x)]));
-      const changed=next[key].filter(x=>old.get(x.id)!==JSON.stringify(x));
-      for(let i=0;i<changed.length;i+=100)await api(table,'POST',changed.slice(i,i+100));
-      const nextIds=new Set(next[key].map(x=>x.id));
-      for(const row of data[key].filter(x=>!nextIds.has(x.id)))await api(table,'DELETE',null,'?id=eq.'+encodeURIComponent(row.id));
-    }
-  }else localStorage.setItem(storageKey,JSON.stringify(next));
-  const events=config.cloud&&mode==='supabase'&&auditAvailable
-    ?(auditSummary?[{...auditSummary}]:buildAuditEvents(data,next))
-    :[];
-  data=next;
-  if(events.length)await logAudit(events);
-  render();
+  setSaveState('saving');
+  try{
+    if(config.cloud&&mode!=='supabase')throw Error('Облачные данные недоступны.');
+    if(mode==='supabase'){
+      for(const [key,table] of [['churches','churches'],['rules','rules'],['entries','schedule_entries']]){
+        const old=new Map(data[key].map(x=>[x.id,JSON.stringify(x)]));
+        const changed=next[key].filter(x=>old.get(x.id)!==JSON.stringify(x));
+        for(let i=0;i<changed.length;i+=100)await api(table,'POST',changed.slice(i,i+100));
+        const nextIds=new Set(next[key].map(x=>x.id));
+        for(const row of data[key].filter(x=>!nextIds.has(x.id)))await api(table,'DELETE',null,'?id=eq.'+encodeURIComponent(row.id));
+      }
+    }else localStorage.setItem(storageKey,JSON.stringify(next));
+    const events=config.cloud&&mode==='supabase'&&auditAvailable
+      ?(auditSummary?[{...auditSummary}]:buildAuditEvents(data,next))
+      :[];
+    data=next;
+    if(events.length)await logAudit(events);
+    setSaveState('saved');
+    render();
+  }catch(e){setSaveState('error');throw e;}
 }
 const clone=()=>structuredClone(data);
 async function loadCloud(){
@@ -404,20 +427,21 @@ async function bootCloud(){
 // ---------- Layout ----------
 function shell(content){
   const nav=[['schedule','▦','График'],['churches','⌂','Храмы'],['rules','◇','Правила'],['audit','◔','История'],['print','▤','Печать / PDF'],['settings','⚙','Подключение']];
-  return '<div class="layout'+(sidebarCollapsed?' sidebar-collapsed':'')+'"><aside>'+
+  return '<div class="layout page-'+esc(page)+(sidebarCollapsed?' sidebar-collapsed':'')+'"><aside>'+
     '<button type="button" class="sidebar-toggle" data-sidebar-toggle aria-label="'+(sidebarCollapsed?'Развернуть меню':'Свернуть меню')+'" title="'+(sidebarCollapsed?'Развернуть меню':'Свернуть меню')+'" aria-expanded="'+(sidebarCollapsed?'false':'true')+'">'+(sidebarCollapsed?'›':'‹')+'</button>'+
-    '<div class="brand"><div class="brandmark"><img src="./assets/gerb-256.webp" alt="Герб Запорожской епархии"></div><div><strong>Богослужения</strong><small>Запорожская епархия</small></div></div>'+
+    '<button type="button" class="brand" data-nav="schedule" title="График богослужений" aria-label="График богослужений"><div class="brandmark"><img src="./assets/gerb-256.webp" alt="Герб Запорожской епархии"></div><div><strong>Богослужения</strong><small>Запорожская епархия</small></div></button>'+
     '<div class="navlabel">РАБОЧЕЕ ПРОСТРАНСТВО</div><nav>'+nav.map(([id,icon,label])=>
       '<button data-nav="'+id+'" class="navitem '+(page===id?'active':'')+'" title="'+label+'"><span>'+icon+'</span>'+label+'</button>').join('')+
     '</nav><div class="sidefoot"><i></i> '+(config.cloud?'Облачный кабинет':mode==='local'?'Локальное хранение':'Supabase')+
     (config.cloud&&authSession?.user?.email?'<span class="sideuser">'+esc(authSession.user.email)+'</span>':'')+
     '<small>Запорожская епархия</small></div></aside>'+
+    '<button type="button" class="sidebar-backdrop" data-sidebar-backdrop aria-label="Свернуть меню"></button>'+
     '<main><div class="topbar"><span>Запорожская епархия</span><span class="topbar-right">'+
     (config.cloud&&authSession?.user?.email?'<span class="userpill" title="Вы вошли">'+esc(authSession.user.email)+'</span>':'')+
     '<span class="pill">'+(mode==='local'?'Локальная версия':'Supabase')+'</span></span></div>'+content+'</main></div>';
 }
-function header(kicker,title,subtitle,actions=''){
-  return '<div class="pagehead"><div><div class="eyebrow">'+kicker+'</div><h1>'+title+'</h1><p>'+subtitle+'</p></div><div class="actions">'+actions+'</div></div>';
+function header(kicker,title,subtitle,actions='',cls=''){
+  return '<div class="pagehead'+(cls?' '+cls:'')+'"><div>'+(kicker?'<div class="eyebrow">'+kicker+'</div>':'')+'<h1>'+title+'</h1><p>'+subtitle+'</p></div><div class="actions">'+actions+'</div></div>';
 }
 const button=(action,label,primary=false)=>'<button class="'+(primary?'primary':'secondary')+'" data-action="'+action+'">'+label+'</button>';
 function filters(){
@@ -425,9 +449,52 @@ function filters(){
     '</select></label><label>Год<input id="year" type="number" min="1900" max="2099" value="'+year+'"></label></div>';
 }
 function rowsForMonth(){return data.entries.filter(e=>e.date.startsWith(monthPrefix())).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));}
-function monthDays(){
-  const count=new Date(Date.UTC(year,month,0)).getUTCDate();
-  return Array.from({length:count},(_,i)=>year+'-'+String(month).padStart(2,'0')+'-'+String(i+1).padStart(2,'0'));
+function daysOfMonth(y,m){
+  const count=new Date(Date.UTC(y,m,0)).getUTCDate();
+  return Array.from({length:count},(_,i)=>y+'-'+String(m).padStart(2,'0')+'-'+String(i+1).padStart(2,'0'));
+}
+function monthDays(){return daysOfMonth(year,month);}
+function rulesOnDate(date){
+  const y=Number(date.slice(0,4));
+  return data.rules.filter(r=>{
+    if(r.binding==='Переходящая'&&!r.reviewed)return false;
+    return ruleDate(r,y)===date;
+  });
+}
+function isGreatFeastTitle(value){
+  const title=String(value||'');
+  if(/Предпразднство|Отдание|Навечерие|Седмица|Неделя|Суббота|Попразднство/i.test(title))return false;
+  return /Рождество Христово|Рождество Господа|Богоявление|Крещение Господне|Сретение|Благовещение|Вход Господень|Пасха|Воскресение Христово|Вознесение|Троица|Пятидесятница|Преображение|Успение|Воздвижение|Введение|Рождество Богородицы|Покров/i.test(title);
+}
+function isGreatFeastDate(date){
+  if(rulesOnDate(date).some(r=>r.level==='Двунадесятый'||r.level==='Великий'||r.vigil===true))return true;
+  const ref=calendarRefs.get(date);
+  return !!(ref&&isGreatFeastTitle(ref.title));
+}
+function greatFeastTitle(date){
+  const rule=rulesOnDate(date).find(r=>r.level==='Двунадесятый'||r.level==='Великий'||r.vigil===true);
+  if(rule)return rule.feast||'';
+  const ref=calendarRefs.get(date);
+  return ref?.title?String(ref.title).replace(/\.$/,'').trim():'';
+}
+function sundayDefaultsForMonth(base,y,m){
+  const result=[];
+  for(const date of daysOfMonth(y,m)){
+    if(weekday(date)!=='воскресенье')continue;
+    const litExists=data.entries.some(e=>e.date===date&&e.status!=='cancelled'&&isLiturgyType(e.service_type))||base.some(s=>s.date===date&&isLiturgyType(s.service_type));
+    if(!litExists){
+      result.push({id:'gen:sunday:'+date+':lit',date,time:'09:00',church_id:null,service_type:LITURGY,color:'',wine:1,reading:'',notes:'',status:'draft',feast:'Воскресная литургия',candidates:[],source:'generated-sunday',rule_id:null,parent_id:null});
+    }
+    const next=addDays(date,1);
+    if(isGreatFeastDate(next)){
+      const vigilExists=data.entries.some(e=>e.date===date&&e.status!=='cancelled'&&isVigilType(e.service_type))||base.some(s=>s.date===date&&isVigilType(s.service_type));
+      if(!vigilExists){
+        const title=greatFeastTitle(next);
+        result.push({id:'gen:sunday:'+date+':vigil',date,time:'15:00',church_id:null,service_type:VIGIL,color:'',wine:1,reading:'',notes:'',status:'draft',feast:'Всенощное бдение'+(title?' · перед '+title:''),candidates:[],source:'generated-sunday',rule_id:null,parent_id:null});
+      }
+    }
+  }
+  return result;
 }
 const feastKey=value=>String(value||'').trim().toLowerCase().replace(/\s+/g,' ');
 function suggestionCovered(s,entries){
@@ -436,7 +503,7 @@ function suggestionCovered(s,entries){
     if(e.id===s.id)return true;
     if(e.status==='cancelled')return false;
     if(s.rule_id&&e.rule_id&&s.rule_id===e.rule_id&&e.date===s.date)return true;
-    if(e.date!==s.date||e.service_type!==s.service_type)return false;
+    if(e.date!==s.date||normalizeServiceType(e.service_type)!==normalizeServiceType(s.service_type))return false;
     if(e.time===s.time&&(e.church_id||'')===(s.church_id||''))return true;
     const ef=feastKey(e.feast);
     return !!sf&&!!ef&&sf===ef;
@@ -444,13 +511,17 @@ function suggestionCovered(s,entries){
 }
 function generatedForMonth(y,m){
   const prefix=y+'-'+String(m).padStart(2,'0');
-  return [...generate(data.rules,y),...(y<2099?generate(data.rules,y+1):[])]
+  const base=[...generate(data.rules,y),...(y<2099?generate(data.rules,y+1):[])]
     .filter(e=>e.date.startsWith(prefix));
+  return [...base,...sundayDefaultsForMonth(base,y,m)];
 }
 function monthSuggestions(){
-  try{return generatedForMonth(year,month).filter(s=>!suggestionCovered(s,data.entries));}catch{return [];}
+  try{return generatedForMonth(year,month).filter(s=>!suggestionCovered(s,data.entries)&&!hiddenSuggestions.has(s.id));}catch{return [];}
 }
-function dateCell(date){return '<td class="datecell"><b>'+shortDate(date)+'</b><small>'+weekday(date)+'</small></td>';}
+function dateCell(date,rowspan=1){
+  return '<td class="datecell"'+(rowspan>1?' rowspan="'+rowspan+'"':'')+'><div class="datewrap"><div><b>'+shortDate(date)+'</b><small>'+weekday(date)+'</small></div>'+
+    '<button type="button" class="dayadd" data-day-add="'+esc(date)+'" title="Добавить запись" aria-label="Добавить запись на '+esc(shortDate(date))+'">+</button></div></td>';
+}
 
 // ---------- Pages ----------
 function candidateText(e,limit=3){
@@ -464,8 +535,11 @@ function entryChurchCell(e){
   const names=candidateText(e);
   const content=c
     ?'<span class="churchname">'+esc(c.name)+'</span>'+(churchState(c)!=='active'?' '+stateBadge(c):'')+'<small>'+quotaText(c,cstats.count)+(exhausted?' · квота исчерпана':'')+' · '+esc(lastLabel(cstats.last))+'</small>'
-    :'<span class="notassigned">Не назначен</span>'+(names?'<small>Кандидаты: '+esc(names)+'</small>':'');
-  return '<td class="churchcell"><button type="button" class="churchlink" data-edit="'+esc(e.id)+'" title="Открыть назначение">'+content+'</button></td>';
+    :'<span class="notassigned">Не назначен</span>'+(names?'<small>Кандидаты: '+esc(names)+'</small>':'<small>Нажмите, чтобы выбрать храм</small>');
+  return '<td class="churchcell"><button type="button" class="churchcombo-trigger" data-combo-toggle="'+esc(e.id)+'" aria-haspopup="listbox" aria-expanded="false" title="Выбрать храм">'+content+'<span class="combo-caret">▾</span></button></td>';
+}
+function eventChurchCell(e){
+  return '<td class="churchcell"><button type="button" class="churchlink eventlink" data-edit="'+esc(e.id)+'" title="Открыть событие"><span class="churchname">'+esc(e.feast||'Событие')+'</span><small>мероприятие</small></button></td>';
 }
 function ruleChurchCell(s){
   const c=s.church_id?church(s.church_id):null;
@@ -478,50 +552,183 @@ function ruleChurchCell(s){
 function emptyChurchCell(date){
   return '<td class="churchcell"><button type="button" class="churchlink" data-quick-date="'+esc(date)+'" title="Добавить запись"><span class="notassigned">Не назначен</span><small>Нажмите, чтобы добавить</small></button></td>';
 }
+function serviceSelect(e){
+  const current=normalizeServiceType(e.service_type);
+  const opts=[...new Set([...TYPES,...data.rules.map(r=>normalizeServiceType(r.service_type)),current])];
+  return '<select class="cellselect serviceselect" data-service-type="'+esc(e.id)+'" aria-label="Тип службы">'+opts.map(t=>option(t,typeLabel(t),current)).join('')+'</select>';
+}
+function serviceCell(e){return '<td class="servicecell">'+serviceSelect(e)+'</td>';}
+function ghostServiceCell(s){
+  const sundayDefault=s.source==='generated-sunday';
+  return '<td class="servicecell"><span class="servicetype">'+esc(typeLabel(s.service_type))+'</span><small>'+(sundayDefault?'воскресная служба':'по правилу')+'</small></td>';
+}
 function statusSelect(e){
   return '<select class="statusselect status-'+esc(e.status)+'" data-status="'+esc(e.id)+'" aria-label="Статус">'+Object.entries(STATUSES).map(([k,v])=>option(k,v,e.status)).join('')+'</select>';
 }
 function colorInput(e){return '<input class="cellinput colorinput" data-color="'+esc(e.id)+'" maxlength="5" value="'+esc(e.color)+'" aria-label="Цвет облачения" autocomplete="off">';}
 function wineInput(e){return '<input class="cellinput wineinput" data-wine="'+esc(e.id)+'" type="number" min="0" max="10" step="1" value="'+esc(e.wine)+'" aria-label="Вино, бутылок">';}
-function entryRow(e){
-  const sun=weekday(e.date)==='воскресенье';
-  return '<tr class="'+(sun?'sunday':'')+'">'+dateCell(e.date)+'<td>'+esc(e.time)+'</td><td>'+esc(e.service_type)+'<small>'+esc(e.feast)+'</small></td>'+calendarCell(e.date)+
-    '<td class="colorcell">'+colorInput(e)+'</td><td class="winecell">'+wineInput(e)+'</td>'+entryChurchCell(e)+'<td>'+statusSelect(e)+'</td></tr>';
+function readingCell(e){
+  if(isEventType(e.service_type))return '<td class="readingcell"><span class="muted">—</span></td>';
+  const auto=calendarReadings(e.date),value=e.reading||auto;
+  const fromCalendar=!e.reading&&!!auto;
+  return '<td class="readingcell"><textarea class="celltextarea readinginput'+(fromCalendar?' from-calendar':'')+'" data-reading="'+esc(e.id)+'" rows="2" placeholder="Чтения..." title="'+(fromCalendar?'Подставлено из calendar_reference':'Чтения записи')+'">'+esc(value)+'</textarea></td>';
 }
-function ruleRow(s){
+function readingCellForDate(date){
+  const value=calendarReadings(date);
+  return '<td class="readingcell"><div class="readingstatic'+(value?'':' muted')+'" title="'+(value?'Чтения из calendar_reference':'')+'">'+(value?esc(value):'—')+'</div></td>';
+}
+function shortFasting(value){
+  const s=String(value||'').trim();if(!s)return '';
+  return s.length<=42?s:s.split('. ')[0].replace(/\.$/,'');
+}
+const MAJOR_FEAST_RE=/(Богоявление|Крещение Господне|Навечерие|Сретение|Благовещение|Вход Господень|Пасха|Воскресение Христово|Вознесение|Троица|Пятидесятница|Преображение|Успение|Воздвижение|Введение|Покров|Собор|Святых жен-мироносиц|Перенесение мощей|Рождество Христово|Рождество Господа|Рождество Пресвятой Богородицы|Рождество Богородицы)/i;
+const calendarNorm=s=>String(s||'').toLowerCase().replace(/ё/g,'е').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+function feastFamily(value){
+  const n=calendarNorm(value);if(!n||/навечерие|предпразднство|отдание/.test(n))return '';
+  if(/рождество/.test(n))return 'рождество';
+  if(/богоявление|крещение/.test(n))return 'богоявление';
+  if(/пасха|воскресение/.test(n))return 'пасха';
+  if(/троица|пятидесятница/.test(n))return 'троица';
+  if(/покров/.test(n))return 'покров';
+  if(/успение/.test(n))return 'успение';
+  if(/воздвижение/.test(n))return 'воздвижение';
+  if(/введение/.test(n))return 'введение';
+  if(/сретение/.test(n))return 'сретение';
+  if(/благовещение/.test(n))return 'благовещение';
+  if(/преображение/.test(n))return 'преображение';
+  if(/вознесение/.test(n))return 'вознесение';
+  if(/вход господень/.test(n))return 'вход';
+  if(/собор/.test(n))return 'собор';
+  return '';
+}
+function calendarTitleHtml(value){
+  const title=String(value||'').trim();if(!title)return '';
+  const colon=title.indexOf(':');
+  if(colon>0)return '<span class="cal-main">'+esc(title.slice(0,colon+1))+'</span><span class="cal-list">'+esc(title.slice(colon+1))+'</span>';
+  return MAJOR_FEAST_RE.test(title)?'<span class="cal-main">'+esc(title)+'</span>':'<span class="cal-saint">'+esc(title)+'</span>';
+}
+function ownFeastsForDay(dayEntries,daySuggestions,date){
+  const out=[],seen=new Set();
+  const refTitle=calendarRefs.get(date)?.title||'',refNorm=calendarNorm(refTitle),refFamily=feastFamily(refTitle);
+  for(const row of [...dayEntries,...daySuggestions]){
+    const feast=String(row.feast||'').trim();if(!feast)continue;
+    const key=feastKey(feast);if(seen.has(key))continue;
+    const ownNorm=calendarNorm(feast);
+    if(refNorm&&ownNorm&&(refNorm.includes(ownNorm)||ownNorm.includes(refNorm)))continue;
+    const ownFamily=feastFamily(feast);
+    if(refFamily&&ownFamily&&refFamily===ownFamily)continue;
+    seen.add(key);out.push(feast);
+  }
+  return out;
+}
+function calendarDayCell(date,rowspan,ownFeasts=[]){
+  const ref=calendarRefs.get(date),parts=[];
+  if(ref?.title)parts.push('<div class="cal-fulltitle">'+calendarTitleHtml(ref.title)+'</div>');
+  const fast=shortFasting(ref?.fasting);
+  if(fast)parts.push('<div class="cal-fast-line">'+esc(fast)+'</div>');
+  if(ownFeasts.length)parts.push('<div class="cal-own"><span>Праздник:</span> '+ownFeasts.map(f=>'<b>'+esc(f)+'</b>').join('; ')+'</div>');
+  if(!parts.length)parts.push('<span class="muted">—</span>');
+  const title=ref?[ref.title,ref.fasting].filter(Boolean).join(' · '):'';
+  return '<td class="calendar-cell calendar-daycell"'+(rowspan>1?' rowspan="'+rowspan+'"':'')+(title?' title="'+esc(title)+'"':'')+'><div class="cal-day-scroll">'+parts.join('')+'</div></td>';
+}
+function trashIcon(){return '<svg class="trashicon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13M10 11v6m4-6v6"/></svg>';}
+function rowDeleteCell(e){
+  return '<td class="deletecell"><button type="button" class="rowdelete" data-delete-inline="'+esc(e.id)+'" title="Удалить запись" aria-label="Удалить запись">'+trashIcon()+'</button></td>';
+}
+function ghostDeleteCell(s){
+  return '<td class="deletecell"><button type="button" class="rowdelete ghostdelete" data-delete-ghost="'+esc(s.id)+'" title="Скрыть подсказку правила" aria-label="Скрыть подсказку правила">'+trashIcon()+'</button></td>';
+}
+function emptyDeleteCell(date){
+  return '<td class="deletecell"><button type="button" class="rowdelete ghostdelete" data-delete-day="'+esc(date)+'" title="Скрыть свободный день" aria-label="Скрыть свободный день">'+trashIcon()+'</button></td>';
+}
+function entryRow(e,dateHtml='',calendarHtml=''){
+  const sun=weekday(e.date)==='воскресенье',event=isEventType(e.service_type);
+  const cls=[sun?'sunday':'',event?'event-row':''].filter(Boolean).join(' ');
+  return '<tr class="'+cls+'">'+calendarHtml+dateHtml+'<td class="timecell"><button type="button" class="timebutton" data-edit="'+esc(e.id)+'" title="Изменить запись">'+esc(e.time)+'</button></td>'+serviceCell(e)+
+    (event?eventChurchCell(e):entryChurchCell(e))+
+    '<td class="colorcell">'+(event?'<span class="muted">—</span>':colorInput(e))+'</td><td class="winecell">'+(event?'<span class="muted">—</span>':wineInput(e))+'</td>'+
+    readingCell(e)+'<td class="statuscell">'+statusSelect(e)+'</td>'+rowDeleteCell(e)+'</tr>';
+}
+function ruleRow(s,dateHtml='',calendarHtml=''){
   const sun=weekday(s.date)==='воскресенье';
-  return '<tr class="rule-ghost'+(sun?' sunday':'')+'">'+dateCell(s.date)+'<td>'+esc(s.time)+'</td><td>'+esc(s.service_type)+'<small>'+esc(s.feast)+(s.feast?' · ':'')+'по правилу</small></td>'+calendarCell(s.date)+
-    '<td class="muted-cell">—</td><td class="muted-cell">—</td>'+ruleChurchCell(s)+'<td><span class="status status-rule">Правило</span></td></tr>';
+  const sundayDefault=s.source==='generated-sunday';
+  return '<tr class="rule-ghost'+(sun?' sunday':'')+'">'+calendarHtml+dateHtml+'<td class="timecell">'+esc(s.time)+'</td>'+ghostServiceCell(s)+ruleChurchCell(s)+
+    '<td class="muted-cell">—</td><td class="muted-cell">—</td>'+readingCellForDate(s.date)+
+    '<td class="statuscell"><span class="status status-rule">'+(sundayDefault?'Воскресенье':'Правило')+'</span></td>'+ghostDeleteCell(s)+'</tr>';
 }
-function emptyDayRow(date){
+function emptyDayRow(date,dateHtml='',calendarHtml=''){
   const sun=weekday(date)==='воскресенье';
-  return '<tr class="empty-day'+(sun?' sunday':'')+'">'+dateCell(date)+'<td>—</td><td><span class="empty-label">Нет записи</span></td>'+calendarCell(date)+
-    '<td class="muted-cell">—</td><td class="muted-cell">—</td>'+emptyChurchCell(date)+'<td><span class="status status-empty">Пусто</span></td></tr>';
+  return '<tr class="empty-day'+(sun?' sunday':'')+'">'+calendarHtml+dateHtml+'<td class="timecell">—</td><td class="servicecell"><span class="empty-label">Нет записи</span></td>'+emptyChurchCell(date)+
+    '<td class="muted-cell">—</td><td class="muted-cell">—</td>'+readingCellForDate(date)+
+    '<td class="statuscell"><span class="status status-empty">Пусто</span></td>'+emptyDeleteCell(date)+'</tr>';
 }
+function scheduleFilters(){
+  return '<label>Месяц<select id="month">'+monthNames.map((n,i)=>option(i+1,n,month)).join('')+'</select></label>'+
+    '<label>Год<input id="year" type="number" min="1900" max="2099" value="'+year+'"></label>';
+}
+function kpiChip(label,value,cls=''){return '<span class="kpi-chip'+(cls?' '+cls:'')+'"><small>'+label+'</small><b>'+value+'</b></span>';}
+function saveBar(){return '<div class="savebar'+' '+saveState+'" id="save-state">'+(saveState==='saving'?'<span class="savemark">…</span>Сохранение…':saveState==='error'?'<span class="savemark">!</span>Не удалось сохранить':'<span class="savemark">✓</span>Все изменения сохранены автоматически')+'</div>';}
+function scheduleSearchTextForEntry(e){
+  const ref=calendarRefs.get(e.date);
+  return [typeLabel(e.service_type),e.service_type,e.feast,e.time,e.notes,e.reading,e.color,e.wine,church(e.church_id)?.name||'',...(e.candidates||[]).map(id=>church(id)?.name||''),ref?.title,ref?.fasting,ref?.readings].join(' ').toLowerCase();
+}
+function scheduleSearchTextForSuggestion(s){
+  const ref=calendarRefs.get(s.date);
+  return [typeLabel(s.service_type),s.service_type,s.feast,s.time,church(s.church_id)?.name||'',...(s.candidates||[]).map(id=>church(id)?.name||''),ref?.title,ref?.fasting,ref?.readings].join(' ').toLowerCase();
+}
+function scheduleTableBody(){
+  const rows=rowsForMonth(),suggestions=monthSuggestions(),q=scheduleSearch.trim().toLowerCase();
+  const entriesByDate=new Map(),suggestionsByDate=new Map();
+  for(const e of rows){if(!entriesByDate.has(e.date))entriesByDate.set(e.date,[]);entriesByDate.get(e.date).push(e);}
+  for(const s of suggestions){if(!suggestionsByDate.has(s.date))suggestionsByDate.set(s.date,[]);suggestionsByDate.get(s.date).push(s);}
+  let html='',shown=0;
+  for(const date of monthDays()){
+    const dayEntries=entriesByDate.get(date)||[],daySuggestions=suggestionsByDate.get(date)||[];
+    let dayRows=[];
+    if(!dayEntries.length&&!daySuggestions.length){
+      if(hiddenDays.has(date))continue;
+      dayRows.push({type:'empty'});
+    }
+    else{
+      for(const e of dayEntries)dayRows.push({type:'entry',data:e});
+      for(const s of daySuggestions)dayRows.push({type:'rule',data:s});
+    }
+    if(q){
+      dayRows=dayRows.filter(row=>row.type==='entry'?scheduleSearchTextForEntry(row.data).includes(q):row.type==='rule'?scheduleSearchTextForSuggestion(row.data).includes(q):false);
+      if(!dayRows.length)continue;
+    }
+    const dateHtml=dateCell(date,dayRows.length);
+    const calendarHtml=calendarDayCell(date,dayRows.length,ownFeastsForDay(dayEntries,daySuggestions,date));
+    shown+=dayRows.length;
+    dayRows.forEach((row,i)=>{
+      const cell=i===0?dateHtml:'',calCell=i===0?calendarHtml:'';
+      if(row.type==='entry')html+=entryRow(row.data,cell,calCell);
+      else if(row.type==='rule')html+=ruleRow(row.data,cell,calCell);
+      else html+=emptyDayRow(date,cell,calCell);
+    });
+  }
+  if(q&&!shown)return '<tr class="search-empty"><td colspan="10">Ничего не найдено. Измените запрос или очистите поиск.</td></tr>';
+  return html;
+}
+function updateScheduleBody(){const body=document.querySelector('#schedule-tbody');if(body)body.innerHTML=scheduleTableBody();}
 function schedule(){
   if(config.cloud&&mode==='supabase'&&authSession&&!calendarMonthLoading&&(!calendarMonthLoaded||calendarMonthKey!==monthPrefix()))loadCalendarMonth();
   const rows=rowsForMonth();
-  const unresolved=rows.filter(e=>!e.church_id&&e.status!=='cancelled').length;
+  const unresolved=rows.filter(e=>!isEventType(e.service_type)&&!e.church_id&&e.status!=='cancelled').length;
   const confirmed=rows.filter(e=>e.status==='confirmed').length;
-  const suggestions=monthSuggestions();
-  const entriesByDate=new Map(), suggestionsByDate=new Map();
-  for(const e of rows){if(!entriesByDate.has(e.date))entriesByDate.set(e.date,[]);entriesByDate.get(e.date).push(e);}
-  for(const s of suggestions){if(!suggestionsByDate.has(s.date))suggestionsByDate.set(s.date,[]);suggestionsByDate.get(s.date).push(s);}
-  let html=header('ПЛАНИРОВАНИЕ','График богослужений','Полный календарь месяца: назначения, правила и свободные дни.',
-    button('new','+ Запись',true)+(config.cloud?button('calendar-refresh','Обновить календарь'):'')+button('generate','Сформировать месяц'));
+  const actions='<button class="secondary" data-action="new">+ Запись</button>'+
+    (config.cloud?'<button class="secondary" data-action="calendar-refresh">Обновить календарь</button>':'')+
+    '<button class="primary" data-action="generate">Сформировать месяц</button>'+
+    '<button class="secondary" data-nav="print">Печать / PDF</button>';
+  let html=header('','График богослужений','Полный календарь месяца: назначения, правила и свободные дни.',actions,'schedule-head');
   html+=migrationNotice()+calendarNotice();
-  html+='<div class="metrics"><div><small>Записей в месяце</small><strong>'+rows.length+'</strong></div><div><small>Без назначения</small><strong>'+unresolved+'</strong></div><div><small>Подтверждено</small><strong>'+confirmed+'</strong></div></div>';
-  html+='<section class="panel">'+filters()+'<div class="legend"><span><i class="lg-sunday"></i>воскресенье</span><span><i class="lg-rule"></i>правило ещё не записано</span><span><i class="lg-empty"></i>свободный день</span></div>';
-  html+='<div class="tablewrap"><table class="schedule-table"><thead><tr><th>Дата</th><th>Время</th><th>Служба / праздник</th><th>Календарь</th><th>Цвет</th><th>Вино</th><th>Храм</th><th>Статус</th></tr></thead><tbody>';
-  for(const date of monthDays()){
-    const dayEntries=entriesByDate.get(date)||[], daySuggestions=suggestionsByDate.get(date)||[];
-    if(!dayEntries.length&&!daySuggestions.length){html+=emptyDayRow(date);continue;}
-    for(const e of dayEntries)html+=entryRow(e);
-    for(const s of daySuggestions)html+=ruleRow(s);
-  }
-  html+='</tbody></table></div>';
-  if(!rows.length)html+='<p class="muted pad">В базе за этот месяц пока нет записей. Свободные дни не сохраняются как пустые строки — запись появится после назначения храма.</p>';
-  return html+'</section>';
+  html+='<div class="schedule-tools"><div class="schedule-toolbar"><div class="schedfilters">'+scheduleFilters()+'</div><div class="kpirow">'+
+    kpiChip('Записей в месяце',rows.length)+kpiChip('Без назначения',unresolved,'warn')+kpiChip('Подтверждено',confirmed,'ok')+'</div></div>'+
+    '<div class="schedule-toolbar sub"><div class="legend"><span><i class="lg-sunday"></i>воскресенье</span><span><i class="lg-event"></i>событие / мероприятие</span><span><i class="lg-empty"></i>свободный день</span></div>'+
+    '<input id="schedule-search" type="search" placeholder="Поиск храма, службы, праздника..." value="'+esc(scheduleSearch)+'" aria-label="Поиск по графику"></div></div>';
+  html+='<section class="panel schedule-panel"><div class="tablewrap schedule-scroll"><table class="schedule-table"><colgroup><col class="sc-calendar"><col class="sc-date"><col class="sc-time"><col class="sc-service"><col class="sc-church"><col class="sc-color"><col class="sc-wine"><col class="sc-reading"><col class="sc-status"><col class="sc-delete"></colgroup><thead><tr><th>Календарь / Праздник</th><th>Дата</th><th>Время</th><th>Служба</th><th>Храм / Кандидаты</th><th>Цв. обл.</th><th>Вино</th><th>Чтения</th><th>Статус</th><th>Удалить</th></tr></thead><tbody id="schedule-tbody">'+scheduleTableBody()+'</tbody></table></div>';
+  if(!rows.length)html+='<p class="muted pad schedule-empty-note">В базе за этот месяц пока нет записей. Свободные дни не сохраняются как пустые строки — запись появится после назначения храма.</p>';
+  return html+saveBar()+'</section>';
 }
 function churchPage(){
   return header('СПРАВОЧНИК','Храмы','Адреса, объекты и сведения для назначения.',button('new-church','+ Храм',true))+
@@ -597,10 +804,17 @@ function printPage(){
   const rows=rowsForMonth().filter(e=>e.status==='confirmed');
   const calHead=printCalendar?'<th>Календарь</th>':'';
   const calCell=e=>printCalendar?'<td>'+calendarContent(e.date)+'</td>':'';
+  const groups=[];
+  for(const e of rows){const last=groups[groups.length-1];if(last&&last.date===e.date)last.rows.push(e);else groups.push({date:e.date,rows:[e]});}
+  const grouped=groups.map(g=>g.rows.map((e,i)=>{
+    const dateCell=i===0?'<td rowspan="'+g.rows.length+'">'+shortDate(e.date)+'<br>'+weekday(e.date)+'</td>':'';
+    const c=church(e.church_id),event=isEventType(e.service_type);
+    return '<tr>'+dateCell+'<td>'+esc(e.time)+'</td><td>'+esc(typeLabel(e.service_type))+(e.feast?'<br><small>'+esc(e.feast)+'</small>':'')+'</td><td>'+esc(c?.name||(event?'—':'Не назначен'))+'<br>'+esc(c?.address||'')+'</td><td>'+esc(event?'—':e.color)+'</td><td>'+(event?'—':e.wine)+'</td><td>'+esc(readingFor(e))+'</td>'+calCell(e)+'</tr>';
+  }).join('')).join('');
   return header('ДОКУМЕНТ','Печать графика','Предпросмотр подтверждённых назначений.',button('print','Печать / PDF',true)+button('export-csv','Скачать CSV'))+
     '<section class="panel printpanel">'+filters()+(config.cloud?'<div class="printcalendar-toggle"><label class="sortline"><input type="checkbox" id="print-calendar" '+(printCalendar?'checked':'')+'> Включить колонку «Календарь»</label></div>':'')+
     '<div class="printarea"><div class="printhead"><img class="printcrest" src="./assets/gerb-192.png" alt="Герб Запорожской епархии"><div class="printtitle">ЗАПОРОЖСКАЯ ЕПАРХИЯ</div></div><h2>График богослужений</h2><p>'+monthNames[month-1]+' '+year+'</p><div class="tablewrap"><table><thead><tr><th>Дата / День</th><th>Время</th><th>Тип службы</th><th>Храм и адрес</th><th>Цвет обл.</th><th>Вино</th><th>Чтение</th>'+calHead+'</tr></thead><tbody>'+
-    rows.map(e=>{const c=church(e.church_id);return '<tr><td>'+shortDate(e.date)+'<br>'+weekday(e.date)+'</td><td>'+esc(e.time)+'</td><td>'+esc(e.service_type)+'</td><td>'+esc(c?.name||'Не назначен')+'<br>'+esc(c?.address||'')+'</td><td>'+esc(e.color)+'</td><td>'+e.wine+'</td><td>'+esc(e.reading)+'</td>'+calCell(e)+'</tr>';}).join('')+
+    grouped+
     '</tbody></table></div></div></section>';
 }
 function warningSettings(){
@@ -648,7 +862,7 @@ function editEntry(id,preset=null){
   const e=editing;candidateIds=[...e.candidates];
   openDialog(id?'Назначение':'Новая запись',
     '<div class="formgrid">'+field('Дата','date',e.date,'date','required')+field('Время','time',e.time,'time','required')+'</div>'+
-    selectField('Тип службы','service_type',[...new Set([...TYPES,...data.rules.map(r=>r.service_type),e.service_type])].map(t=>option(t,t,e.service_type)).join(''))+
+    selectField('Тип службы','service_type',[...new Set([...TYPES,...data.rules.map(r=>normalizeServiceType(r.service_type)),normalizeServiceType(e.service_type)])].map(t=>option(t,typeLabel(t),normalizeServiceType(e.service_type))).join(''))+
     '<div class="churchcard"><div id="churchfield"></div><div id="churchhint" class="churchhint"></div>'+
     selectField('Статус','status',Object.entries(STATUSES).map(([k,v])=>option(k,v,e.status)).join(''))+'</div>'+
     '<div class="candidatebox"><b>Кандидаты «На выбор»</b><small>До пяти храмов. Можно оставить список пустым.</small>'+
@@ -656,20 +870,27 @@ function editEntry(id,preset=null){
     '<label class="sortline"><input type="checkbox" id="sortstats"> Сначала давно не служили</label></div>'+
     '<label class="sortline">Предупреждать за <input id="warningdays" type="number" min="1" max="365" value="'+warningDays+'"> дн. <span class="muted">(обязательные службы и запланированные записи)</span></label>'+
     '<div class="formgrid">'+field('Цвет облачения','color',e.color,'text','maxlength="5"')+selectField('Вино, бутылок','wine',Array.from({length:11},(_,i)=>option(i,i,e.wine)).join(''))+'</div>'+
-    field('Чтение','reading',e.reading)+field('Праздник','feast',e.feast)+
+    field('Чтение','reading',readingFor(e))+field('Праздник','feast',e.feast)+
     '<label>Примечание<textarea name="notes">'+esc(e.notes)+'</textarea></label>');
   drawCandidates(e.church_id);
-  modal.querySelector('[name="service_type"]').onchange=()=>{if(!wineTouched){const cid=modal.querySelector('[name="church_id"]')?.value;modal.querySelector('[name="wine"]').value=wineFor(church(cid));}};
+  modal.querySelector('[name="service_type"]').onchange=()=>{if(!wineTouched){const cid=modal.querySelector('[name="church_id"]')?.value;modal.querySelector('[name="wine"]').value=wineFor(church(cid));}drawHint(modal.querySelector('[name="church_id"]')?.value);};
   modal.querySelector('[name="wine"]').onchange=()=>{wineTouched=true;};
   modal.querySelector('#sortstats').onchange=()=>drawCandidates(modal.querySelector('[name="church_id"]')?.value);
-  modal.querySelector('[name="date"]').onchange=()=>drawCandidates(modal.querySelector('[name="church_id"]')?.value);
+  modal.querySelector('[name="date"]').onchange=()=>{
+    const dateField=modal.querySelector('[name="date"]'),readingField=modal.querySelector('[name="reading"]');
+    if(readingField&&!e.reading){
+      const prevAuto=calendarReadings(e.date).trim(),value=readingField.value.trim();
+      if(!value||value===prevAuto)readingField.value=calendarReadings(dateField.value);
+    }
+    drawCandidates(modal.querySelector('[name="church_id"]')?.value);
+  };
   modal.querySelector('#warningdays').onchange=ev=>{setWarningDays(ev.target.value);ev.target.value=warningDays;drawCandidates(modal.querySelector('[name="church_id"]')?.value);};
   modal.querySelector('#addcandidate').onchange=ev=>{
     if(ev.target.value&&candidateIds.length<5){candidateIds.push(ev.target.value);drawCandidates(modal.querySelector('[name="church_id"]')?.value);}
   };
   modal.querySelector('form').onsubmit=async ev=>{
     ev.preventDefault();const f=Object.fromEntries(new FormData(ev.target));
-    if(f.status==='confirmed'&&!f.church_id){error('Для подтверждения выберите храм.');return;}
+    if(f.status==='confirmed'&&!f.church_id&&!isEventType(f.service_type)){error('Для подтверждения выберите храм.');return;}
     const updated={...e,...f,church_id:f.church_id||null,wine:Number(f.wine),candidates:candidateIds};
     const next=clone(),idx=next.entries.findIndex(x=>x.id===e.id);
     if(idx<0)next.entries.push(updated);else next.entries[idx]=updated;
@@ -716,6 +937,9 @@ function drawChurchField(selected){
 }
 function drawHint(id){
   const hint=modal.querySelector('#churchhint');
+  if(isEventType(modal.querySelector('[name="service_type"]')?.value)){
+    hint.innerHTML='<div class="muted">Для события храм, квота и дата последней службы не учитываются.</div>';return;
+  }
   if(!church(id)){hint.innerHTML='';return;}
   const date=entryDate(), c=church(id), s=statsFor(c,date), w=upcomingFor(c,date);
   hint.innerHTML='<b>'+quotaText(c,s.count)+(quotaExhausted(c,s.count)?' · квота исчерпана':'')+'</b><small>Состояние: '+esc(stateLabel(c))+'</small><small>Последняя служба · '+esc(lastLabel(s.last))+'</small>'+
@@ -905,7 +1129,7 @@ function editRule(id){
     field('Праздник','feast',r.feast,'text','required')+
     field('Смещение от Пасхи для переходящих, в днях','easter_offset',r.easter_offset??'','number')+
     '<label class="sortline"><input type="checkbox" name="reviewed" '+(r.reviewed?'checked':'')+'> Дата переходящего правила проверена</label>'+
-    selectField('Тип службы','service_type',[...new Set([...TYPES,r.service_type])].map(v=>option(v,v,r.service_type)).join(''))+
+    selectField('Тип службы','service_type',[...new Set([...TYPES,normalizeServiceType(r.service_type)])].map(v=>option(v,typeLabel(v),normalizeServiceType(r.service_type))).join(''))+
     selectField('Храм','church_id',option('','По месту',r.church_id||'')+data.churches.map(c=>option(c.id,c.name,r.church_id)).join(''))+
     selectField('Обязательность','obligation',['Жёстко','На выбор','По месту'].map(v=>option(v,OBLIGATION_LABELS[v]||v,r.obligation)).join(''))+
     field('Время','time',r.time,'time','required')+
@@ -920,6 +1144,85 @@ function editRule(id){
   };
 }
 
+function comboSections(entry,q,showAll){
+  const match=c=>!q||(c.name+' '+(c.address||'')+' '+(c.notes||'')).toLowerCase().includes(q);
+  const candidates=(entry.candidates||[]).map(church).filter(Boolean);
+  const candidateMatches=candidates.filter(match);
+  const all=data.churches.filter(match);
+  const optionFor=c=>comboOption(c,entry,entry.church_id);
+  const section=(title,list)=>'<div class="combo-section">'+title+'</div>'+(list.length?list.map(optionFor).join(''):'<div class="combo-none">Нет храмов</div>');
+  let listHtml='';
+  if(!showAll&&candidateMatches.length&&!q){
+    listHtml=section('Кандидаты',candidateMatches);
+  }else{
+    if(candidateMatches.length)listHtml+=section('Кандидаты',candidateMatches);
+    const rest=all.filter(c=>!candidateMatches.some(x=>x.id===c.id));
+    listHtml+=section('Все храмы',rest);
+    if(!candidateMatches.length&&!rest.length)listHtml='<div class="combo-none">Ничего не найдено</div>';
+  }
+  return listHtml;
+}
+function comboOption(c,entry,currentId){
+  const date=entry.date,s=statsFor(c,date),exhausted=quotaExhausted(c,s.count),w=upcomingFor(c,date,entry.id);
+  return '<button type="button" class="combo-option'+(exhausted?' exhausted':'')+(c.id===currentId?' selected':'')+'" data-combo-pick="'+esc(c.id)+'" role="option">'+
+    '<span class="combo-option-name">'+esc(c.name)+(churchState(c)!=='active'?' '+stateBadge(c):'')+'</span>'+
+    '<small>'+quotaText(c,s.count)+(exhausted?' · квота исчерпана':'')+' · '+esc(lastLabel(s.last))+'</small>'+
+    (w?'<small class="combo-warning">'+esc(warningCompact(w))+'</small>':'')+'</button>';
+}
+function renderChurchCombo(){
+  if(!churchCombo)return;
+  const entry=data.entries.find(e=>e.id===churchCombo.entryId),list=document.querySelector('#churchcombo-list'),foot=document.querySelector('#churchcombo-foot');
+  if(!entry||!list)return;
+  const q=(churchCombo.query||'').trim().toLowerCase();
+  const candidates=(entry.candidates||[]).map(church).filter(Boolean);
+  const showAll=churchCombo.all||!!q||!candidates.length;
+  list.innerHTML='<button type="button" class="combo-option combo-clear'+(entry.church_id?'':' selected')+'" data-combo-pick="" role="option"><span class="combo-option-name">Не назначен</span><small>Снять назначение</small></button>'+
+    comboSections(entry,q,showAll);
+  if(!churchCombo)return;
+  let footHtml='';
+  if(!showAll)footHtml+='<button type="button" class="combo-link" data-combo-all>Все храмы →</button>';
+  footHtml+='<button type="button" class="combo-link" data-combo-manage="'+esc(entry.id)+'">Управление кандидатами…</button>';
+  foot.innerHTML=footHtml;
+}
+function openChurchCombo(id,anchor){
+  const entry=data.entries.find(e=>e.id===id);
+  if(!entry)return;
+  churchCombo={entryId:id,query:'',all:false};
+  const panel=document.querySelector('#churchcombo');
+  panel.innerHTML='<div class="combo-search"><input id="churchcombo-search" type="search" placeholder="Поиск храма..." autocomplete="off" aria-label="Поиск храма"><button type="button" class="combo-close" data-combo-close aria-label="Закрыть">×</button></div><div class="combo-list" id="churchcombo-list" role="listbox"></div><div class="combo-foot" id="churchcombo-foot"></div>';
+  panel.hidden=false;
+  const rect=anchor.getBoundingClientRect();
+  const width=Math.min(470,window.innerWidth-24);
+  panel.style.width=width+'px';
+  panel.style.left=Math.max(12,Math.min(rect.left,window.innerWidth-width-12))+'px';
+  panel.style.top='0px';
+  renderChurchCombo();
+  const h=panel.offsetHeight;
+  const below=rect.bottom+6,top=below+h>window.innerHeight-12?Math.max(12,rect.top-h-6):below;
+  panel.style.top=top+'px';
+  anchor.setAttribute('aria-expanded','true');
+  churchComboAnchor=anchor;
+  panel.querySelector('#churchcombo-search')?.focus();
+}
+function closeChurchCombo(){
+  if(churchComboAnchor)churchComboAnchor.setAttribute('aria-expanded','false');
+  churchCombo=null;churchComboAnchor=null;
+  const panel=document.querySelector('#churchcombo');
+  if(panel){panel.hidden=true;panel.innerHTML='';}
+}
+async function pickComboChurch(churchId){
+  if(!churchCombo)return;
+  const entryId=churchCombo.entryId,entry=data.entries.find(e=>e.id===entryId);
+  closeChurchCombo();
+  if(!entry||(entry.church_id||null)===(churchId||null))return;
+  await saveInlineEntry(entryId,{church_id:churchId||null},'Храм обновлён');
+}
+function openQuickType(date){
+  confirmDialog.innerHTML='<div class="confirmbox"><h2>Новая запись</h2><p class="confirmtitle">'+esc(shortDate(date))+' · выберите тип</p>'+
+    '<div class="quicktypes">'+[LITURGY,VIGIL,O_EP,EVENT].map(t=>'<button type="button" class="quicktype" data-quick-type="'+esc(t)+'" data-quick-type-date="'+esc(date)+'">'+esc(typeLabel(t))+'</button>').join('')+'</div>'+
+    '<div class="confirmfoot"><button type="button" class="secondary" data-close-confirm>Отменить</button></div></div>';
+  confirmDialog.showModal();
+}
 function openDeleteConfirm(id){
   const e=data.entries.find(x=>x.id===id);
   if(!e)return;
@@ -933,8 +1236,15 @@ function openDeleteConfirm(id){
     '<button type="button" class="primary dangerbtn" data-confirm-delete="'+esc(id)+'">Удалить</button></div></div>';
   confirmDialog.showModal();
 }
-async function deleteEntry(id){
+function requestDelete(id){
+  const e=data.entries.find(x=>x.id===id);if(!e)return;
+  const fast=e.status!=='confirmed';
+  if(fast)deleteEntry(id,{undo:true}).catch(error);
+  else openDeleteConfirm(id);
+}
+async function deleteEntry(id,opts={}){
   if(!data.entries.some(e=>e.id===id))return;
+  const before=clone();
   const next=clone();
   next.entries=next.entries.filter(e=>e.id!==id);
   next.entries=next.entries.map(e=>e.parent_id===id?{...e,parent_id:null}:e);
@@ -943,8 +1253,40 @@ async function deleteEntry(id){
     confirmDialog.close();
     if(modal.open)modal.close();
     editing=null;candidateIds=[];
-    toast('Запись удалена');
+    if(opts.undo){
+      undoDeleteState={kind:'entry',entry:before.entries.find(e=>e.id===id),children:before.entries.filter(e=>e.parent_id===id).map(e=>({id:e.id,parent_id:e.parent_id}))};
+      toast('Запись удалена',{id:'undo-delete',label:'Отменить'});
+    }else{
+      undoDeleteState=null;toast('Запись удалена');
+    }
   }catch(err){error(err);}
+}
+function hideSuggestion(id){
+  hiddenSuggestions.add(id);
+  updateScheduleBody();
+  undoDeleteState={kind:'suggestion',id};
+  toast('Подсказка скрыта',{id:'undo-delete',label:'Отменить'});
+}
+function hideEmptyDay(date){
+  hiddenDays.add(date);
+  updateScheduleBody();
+  undoDeleteState={kind:'day',id:date};
+  toast('Свободный день скрыт',{id:'undo-delete',label:'Отменить'});
+}
+async function undoDelete(){
+  if(!undoDeleteState)return;
+  const state=undoDeleteState;undoDeleteState=null;
+  if(state.kind==='suggestion'){
+    hiddenSuggestions.delete(state.id);updateScheduleBody();toast('Подсказка возвращена');return;
+  }
+  if(state.kind==='day'){
+    hiddenDays.delete(state.id);updateScheduleBody();toast('Свободный день возвращён');return;
+  }
+  const next=clone();
+  if(state.entry&&!next.entries.some(e=>e.id===state.entry.id))next.entries.push(state.entry);
+  const childMap=new Map(state.children.map(c=>[c.id,c.parent_id]));
+  next.entries=next.entries.map(e=>childMap.has(e.id)?{...e,parent_id:childMap.get(e.id)}:e);
+  try{await commit(next);toast('Удаление отменено');}catch(err){error(err);}
 }
 
 async function saveInlineEntry(id,patch,message){
@@ -957,10 +1299,23 @@ async function saveInlineEntry(id,patch,message){
   if(patch.status)next.entries=syncChildren(next.entries,updated);
   try{await commit(next);toast(message);}catch(err){error(err);render();}
 }
+async function setInlineServiceType(id,value){
+  const entry=data.entries.find(e=>e.id===id);if(!entry)return;
+  const type=normalizeServiceType(value);
+  if(!type||type===normalizeServiceType(entry.service_type))return;
+  if(entry.status==='confirmed'&&!entry.church_id&&!isEventType(type)){error('Для подтверждения выберите храм.');render();return;}
+  await saveInlineEntry(id,{service_type:type},'Тип службы обновлён');
+}
+async function saveInlineReading(id,value){
+  const entry=data.entries.find(e=>e.id===id);if(!entry)return;
+  const reading=String(value??'').trim();
+  if(reading===String(entry.reading??'').trim())return;
+  await saveInlineEntry(id,{reading},'Чтения обновлены');
+}
 async function setInlineStatus(id,value){
   const entry=data.entries.find(e=>e.id===id);
   if(!entry||!STATUSES[value])return;
-  if(value==='confirmed'&&!entry.church_id){error('Для подтверждения выберите храм.');render();return;}
+  if(value==='confirmed'&&!entry.church_id&&!isEventType(entry.service_type)){error('Для подтверждения выберите храм.');render();return;}
   if(value===entry.status)return;
   await saveInlineEntry(id,{status:value},'Статус обновлён');
 }
@@ -984,7 +1339,7 @@ function csvCell(value){return '"'+String(value??'').replace(/"/g,'""')+'"';}
 function exportCsv(){
   const rows=rowsForMonth();
   const header=['ID','Дата','Время','День недели','Храм','Адрес','Тип службы','Праздник','Статус','Цвет облачения','Вино','Чтение','Примечание','Кандидаты','Источник','ID правила','Родительская запись'];
-  const lines=[header,...rows.map(e=>{const c=church(e.church_id);return [e.id,e.date,e.time,weekday(e.date),c?.name||'',c?.address||'',e.service_type,e.feast,STATUSES[e.status]||e.status,e.color,e.wine,e.reading,e.notes,(e.candidates||[]).join(', '),e.source,e.rule_id||'',e.parent_id||'']})];
+  const lines=[header,...rows.map(e=>{const c=church(e.church_id);return [e.id,e.date,e.time,weekday(e.date),c?.name||'',c?.address||'',typeLabel(e.service_type),e.feast,STATUSES[e.status]||e.status,e.color,e.wine,readingFor(e),e.notes,(e.candidates||[]).join(', '),e.source,e.rule_id||'',e.parent_id||'']})];
   const csv='\uFEFF'+lines.map(line=>line.map(csvCell).join(';')).join('\r\n');
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
@@ -1034,9 +1389,21 @@ document.addEventListener('click',ev=>{
   if(b.hasAttribute('data-close'))return modal.close();
   if(b.hasAttribute('data-close-confirm'))return confirmDialog.close();
   if(b.hasAttribute('data-sidebar-toggle')){sidebarCollapsed=!sidebarCollapsed;try{localStorage.setItem('liturgy-sidebar-collapsed',sidebarCollapsed?'1':'0');}catch{}render();return;}
-  if(b.dataset.nav){page=b.dataset.nav;search='';if(page==='audit'&&config.cloud&&mode==='supabase'){loadAudit().then(render);return;}render();return;}
-  if(b.dataset.deleteEntry)return openDeleteConfirm(b.dataset.deleteEntry);
+  if(b.hasAttribute('data-sidebar-backdrop')){sidebarCollapsed=true;render();return;}
+  if(b.dataset.nav){page=b.dataset.nav;search='';if(window.matchMedia('(max-width:1400px)').matches)sidebarCollapsed=true;if(page==='audit'&&config.cloud&&mode==='supabase'){loadAudit().then(render);return;}render();return;}
+  if(b.hasAttribute('data-toast-action')){if(b.dataset.toastAction==='undo-delete')undoDelete().catch(error);return;}
+  if(b.dataset.deleteEntry)return requestDelete(b.dataset.deleteEntry);
+  if(b.dataset.deleteInline)return requestDelete(b.dataset.deleteInline);
+  if(b.dataset.deleteGhost)return hideSuggestion(b.dataset.deleteGhost);
+  if(b.dataset.deleteDay)return hideEmptyDay(b.dataset.deleteDay);
   if(b.dataset.confirmDelete){deleteEntry(b.dataset.confirmDelete).catch(error);return;}
+  if(b.dataset.comboToggle){if(churchCombo?.entryId===b.dataset.comboToggle)closeChurchCombo();else openChurchCombo(b.dataset.comboToggle,b);return;}
+  if(b.hasAttribute('data-combo-pick')){pickComboChurch(b.getAttribute('data-combo-pick')||null).catch(error);return;}
+  if(b.hasAttribute('data-combo-all')){if(churchCombo){churchCombo.all=true;renderChurchCombo();}return;}
+  if(b.dataset.comboManage){const id=b.dataset.comboManage;closeChurchCombo();return editEntry(id);}
+  if(b.hasAttribute('data-combo-close')){closeChurchCombo();return;}
+  if(b.dataset.dayAdd)return openQuickType(b.dataset.dayAdd);
+  if(b.dataset.quickType){const date=b.dataset.quickTypeDate;const type=b.dataset.quickType;confirmDialog.close();return editEntry(null,{date,service_type:type});}
   if(b.dataset.quickRule){const s=monthSuggestions().find(x=>x.id===b.dataset.quickRule);if(s)editEntry(null,s);else error('Правило не найдено.');return;}
   if(b.dataset.quickDate)return editEntry(null,{date:b.dataset.quickDate});
   if(b.dataset.edit)return editEntry(b.dataset.edit);
@@ -1053,17 +1420,32 @@ document.addEventListener('change',ev=>{
   if(ev.target.id==='state-filter'){stateFilter=ev.target.value;document.querySelector('#church-list').innerHTML=churchList();}
   if(ev.target.id==='audit-section'){auditSection=ev.target.value;document.querySelector('#audit-list').innerHTML=auditList();}
   if(ev.target.id==='audit-user'){auditUser=ev.target.value;document.querySelector('#audit-list').innerHTML=auditList();}
+  if(ev.target.matches?.('[data-service-type]')){setInlineServiceType(ev.target.dataset.serviceType,ev.target.value).catch(error);return;}
   if(ev.target.matches?.('[data-status]')){setInlineStatus(ev.target.dataset.status,ev.target.value).catch(error);return;}
   if(ev.target.matches?.('[data-color]')){saveInlineColor(ev.target.dataset.color,ev.target.value).catch(error);return;}
   if(ev.target.matches?.('[data-wine]')){saveInlineWine(ev.target.dataset.wine,ev.target.value).catch(error);return;}
+  if(ev.target.matches?.('[data-reading]')){saveInlineReading(ev.target.dataset.reading,ev.target.value).catch(error);return;}
 });
 document.addEventListener('input',ev=>{
   if(ev.target.id==='search'){search=ev.target.value;document.querySelector('#church-list').innerHTML=churchList();}
   if(ev.target.id==='audit-search'){auditSearch=ev.target.value;document.querySelector('#audit-list').innerHTML=auditList();}
+  if(ev.target.id==='schedule-search'){scheduleSearch=ev.target.value;updateScheduleBody();}
+  if(ev.target.id==='churchcombo-search'&&churchCombo){churchCombo.query=ev.target.value;renderChurchCombo();}
 });
+document.addEventListener('click',ev=>{
+  if(!churchCombo)return;
+  const path=typeof ev.composedPath==='function'?ev.composedPath():[];
+  const inside=path.some(node=>node?.id==='churchcombo'||(node?.hasAttribute&&node.hasAttribute('data-combo-toggle')))||ev.target.closest?.('#churchcombo')||ev.target.closest?.('[data-combo-toggle]');
+  if(!inside)closeChurchCombo();
+});
+document.addEventListener('keydown',ev=>{
+  if(ev.key==='Escape'&&churchCombo)closeChurchCombo();
+});
+try{window.matchMedia('(max-width:1400px)').addEventListener('change',e=>{if(e.matches){sidebarCollapsed=true;render();}});}catch{}
 
 // ---------- Render ----------
 function render(){
+  if(churchCombo)closeChurchCombo();
   if(config.cloud){
     if(cloudState==='error'&&!authSession)return renderConfigError();
     if(!authSession){
