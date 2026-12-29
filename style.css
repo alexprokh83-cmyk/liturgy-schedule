@@ -102,6 +102,14 @@ tbody tr:last-child td{border-bottom:0}
 .rule-ghost .servicecell,.rule-ghost .timecell,.rule-ghost .statuscell,.rule-ghost .readingcell,.rule-ghost .churchcell{cursor:pointer}
 .rule-ghost .servicecell:hover,.rule-ghost .timecell:hover,.rule-ghost .statuscell:hover{background:#F8FBFF}
 .rule-edit-hint{color:#3D6BA8}
+.char-chips{display:flex;flex-wrap:wrap;gap:2px;margin-top:3px}
+.char-chip{display:inline-block;max-width:100%;padding:1px 4px;border:1px solid #D5E4F7;border-radius:4px;background:#EEF5FF;color:#255A9E;font-size:8.5px;line-height:1.2;white-space:normal}
+.characteristic-field{border:1px solid #D8E4F2;border-radius:9px;padding:8px 10px;margin:10px 0;background:#FAFCFF}
+.characteristic-field legend{padding:0 4px;font-size:11px;font-weight:700;color:#1E3A5F}
+.characteristic-field .checkline{display:flex;align-items:flex-start;gap:6px;margin:4px 0;font-size:12px}
+.characteristic-field .notice{margin-top:6px}
+.catalog-list{margin-top:12px;border-top:1px solid #E1ECFA}
+.print-chars{color:#255A9E}
 .listend{display:flex;align-items:center;gap:14px;text-align:right}
 dialog{border:1px solid #C6DAF3;border-radius:18px;background:#fff;color:var(--ink);width:min(700px,94vw);max-height:90vh;padding:0;box-shadow:0 24px 80px #07172E55}
 dialog::backdrop{background:#07172E99}
@@ -168,6 +176,17 @@ option.exhausted{color:#9A9FA2}
 .authsubmit{width:100%;padding:12px 16px;margin-top:3px}
 .authhint,.authfoot{font-size:12px;line-height:1.45;color:var(--muted)}
 .authhint{margin-top:2px;text-align:center}
+.loginusers{display:grid;gap:8px}
+.loginuser{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;width:100%;padding:10px 12px;text-align:left;border:1px solid #D5E4F7;border-radius:12px;background:#fff;font:inherit;color:inherit;cursor:pointer}
+.loginuser:hover{background:#F7FBFF;border-color:#AFC8EA}
+.loginuser.selected{background:#F2F7FF;border-color:#2F6FED;box-shadow:0 0 0 2px #2F6FED22}
+.loginrole{font-size:14px;font-weight:750;color:#1E3A5F}
+.loginemail{font-size:11.5px;color:#4A6A93;text-align:right}
+.loginuser small{grid-column:1/-1;font-size:11px;line-height:1.35;color:#7086A2}
+.loginother{justify-self:center;font-size:12px;padding:4px 8px}
+.loginemailfield[hidden]{display:none!important}
+.sideout{display:block;margin:4px 0 6px;padding:2px 0;color:#BCD0E8!important;font-size:11px}
+.sideout:hover{color:#fff!important}
 .authfoot{text-align:center;margin:20px 0 0;padding-top:16px;border-top:1px solid var(--line);letter-spacing:.2px;color:#31527D}
 .authmsg{border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.4}
 .authmsg.error{background:#FBE8E8;border:1px solid #EDBFBF;color:#7A3333}
@@ -223,7 +242,6 @@ tr.rule-ghost td,tr.empty-day td{color:#4C6688}
 tr.rule-ghost .datecell b,tr.rule-ghost .datecell small,tr.empty-day .datecell b,tr.empty-day .datecell small{color:#607A99}
 tbody tr.sunday{background:#FFF2F5}
 tbody tr.sunday:hover{background:#FFE8EF}
-tbody tr.sunday td.datecell{box-shadow:inset 4px 0 0 #F0B4C2}
 tr.sunday .datecell b,tr.sunday .datecell small{color:#B42318}
 tr.sunday .datecell small{font-weight:700}
 .quicktypes{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -234,11 +252,12 @@ tr.sunday .datecell small{font-weight:700}
 .rowactions{display:flex;gap:5px;flex-wrap:wrap;align-items:center;min-width:140px}
 .textbutton.danger{color:#B42318}
 .textbutton.danger:hover{color:#7A1A12}
-#confirm{width:min(480px,92vw)}
-.confirmbox{display:grid;gap:10px;padding:22px}
+#confirm{width:min(600px,94vw)}
+.confirmbox{display:grid;gap:10px;padding:22px;min-width:0;overflow-x:hidden}
 .confirmbox h2{font-family:Georgia,serif;font-size:26px;font-weight:500;color:var(--navy)}
 .confirmtitle{font-size:16px;font-weight:700;line-height:1.4;color:#1B2B45}
-.confirmfoot{display:flex;justify-content:flex-end;gap:8px;border-top:1px solid var(--line);padding-top:14px;margin-top:4px}
+.confirmfoot{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;border-top:1px solid var(--line);padding-top:14px;margin-top:4px}
+.confirmfoot button{max-width:100%}
 .dangerbtn{background:#B42318;border:1px solid #B42318;color:#fff;box-shadow:0 6px 16px #B4231833}
 .dangerbtn:hover{background:#8E1A12;border-color:#8E1A12}
 .listrow.quota-exhausted{background:#F2F1ED}
@@ -288,7 +307,7 @@ tr.sunday .datecell small{font-weight:700}
 .schedule-table tr.empty-day td.datecell,.schedule-table tr.empty-day td.calendar-daycell{background:#FCFDFF}
 .schedule-table tbody tr.sunday{background:#FFF2F5}
 .schedule-table tbody tr.sunday:hover{background:#FFE8EF}
-.schedule-table tbody tr.sunday td.datecell{box-shadow:inset 4px 0 0 #F0B4C2,1px 0 0 #DCE7F4}
+.schedule-table tbody tr.sunday td.datecell{box-shadow:1px 0 0 #DCE7F4}
 .schedule-table td.timecell{width:54px;white-space:nowrap;color:#2B4364;font-variant-numeric:tabular-nums}
 .timebutton{border:0;background:transparent;color:inherit;font:inherit;font-weight:650;padding:2px 3px;border-radius:6px}
 .timebutton:hover{background:#EAF2FF;color:#1F5EB5}

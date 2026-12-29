@@ -3,17 +3,36 @@ export const CHURCH_STATUSES = {active:'Действует', construction:'Ст�
 export const LITURGY = 'Лит';
 export const VIGIL = 'В.бд.';
 export const O_EP = 'О/еп';
+export const GREAT_VESPERS = 'Великая вечерня';
 export const EVENT = 'Событие';
 export const LEGACY_LITURGY = 'Литургия';
 export const LEGACY_VIGIL = 'Всенощное бдение';
-export const TYPES = [LITURGY, VIGIL, O_EP, EVENT, 'Молебен', 'Литургия Преждеосвященных Даров',
+export const TYPES = [LITURGY, VIGIL, GREAT_VESPERS, EVENT, 'Молебен', 'Литургия Преждеосвященных Даров',
   'Заупокойная лития', 'Великий канон', 'Чин Торжества Православия',
-  'Чин Погребения Плащаницы', 'Общегородской молебен', 'Не указан'];
+  'Чин Погребения Плащаницы', 'Не указан'];
+export const CHARACTERISTICS = ['Благочинные','Общеепархиальное и Общегородское'];
+export const DEFAULT_CATALOG = [
+  {id:'svc-liturgy',name:LITURGY,kind:'service',sort_order:10,active:true,default_time:'09:00'},
+  {id:'svc-vigil',name:VIGIL,kind:'service',sort_order:20,active:true,default_time:'16:00'},
+  {id:'svc-great-vespers',name:GREAT_VESPERS,kind:'service',sort_order:30,active:true,default_time:'16:00'},
+  {id:'evt-event',name:EVENT,kind:'event',sort_order:40,active:true,default_time:'09:00'},
+  {id:'svc-moleben',name:'Молебен',kind:'service',sort_order:50,active:true,default_time:'09:00'},
+  {id:'svc-presanctified',name:'Литургия Преждеосвященных Даров',kind:'service',sort_order:60,active:true,default_time:'09:00'},
+  {id:'svc-memorial',name:'Заупокойная лития',kind:'service',sort_order:70,active:true,default_time:'09:00'},
+  {id:'svc-great-canon',name:'Великий канон',kind:'service',sort_order:80,active:true,default_time:'16:00'},
+  {id:'svc-triumph',name:'Чин Торжества Православия',kind:'service',sort_order:90,active:true,default_time:'16:00'},
+  {id:'svc-shroud',name:'Чин Погребения Плащаницы',kind:'service',sort_order:100,active:true,default_time:'16:00'},
+  {id:'svc-unknown',name:'Не указан',kind:'service',sort_order:110,active:true,default_time:'09:00'},
+  {id:'char-blagochinnye',name:'Благочинные',kind:'characteristic',sort_order:200,active:true,default_time:''},
+  {id:'char-common',name:'Общеепархиальное и Общегородское',kind:'characteristic',sort_order:210,active:true,default_time:''}
+];
 export const normalizeServiceType = type => type === LEGACY_LITURGY ? LITURGY : type === LEGACY_VIGIL ? VIGIL : type;
 export const LEGACY_EVENT_TYPES = ['Шахматный турнир (внебогослужебное)','Вечер колядок','День церковного певчего','Архиерейская ёлка','Общеепарх'];
-export const TYPE_LABELS = {[LITURGY]:'Литургия',[VIGIL]:'Всенощное бдение',[O_EP]:'Обедня / епископская',[EVENT]:'Событие'};
+export const TYPE_LABELS = {[LITURGY]:'Литургия',[VIGIL]:'Всенощное бдение',[GREAT_VESPERS]:GREAT_VESPERS,[EVENT]:'Событие'};
 export const typeLabel = type => { const normalized=normalizeServiceType(type); return TYPE_LABELS[normalized]||normalized||''; };
-export const isEventType = type => type === EVENT || LEGACY_EVENT_TYPES.includes(type);
+const CATALOG_EVENT_TYPES = new Set();
+export function setCatalogEventTypes(types=[]){ CATALOG_EVENT_TYPES.clear(); for(const type of types)if(type)CATALOG_EVENT_TYPES.add(type); }
+export const isEventType = type => type === EVENT || LEGACY_EVENT_TYPES.includes(type) || CATALOG_EVENT_TYPES.has(type);
 export const isLiturgyType = type => normalizeServiceType(type) === LITURGY || type === 'Литургия Преждеосвященных Даров';
 export const isVigilType = type => normalizeServiceType(type) === VIGIL;
 export const BINDING_LABELS = {'Фиксированная':'Фиксированная','Переходящая':'Переходящая'};
