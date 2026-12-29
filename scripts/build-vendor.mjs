@@ -1,0 +1,21 @@
+import {mkdir} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+import {dirname,join,resolve} from 'node:path';
+import {build} from 'esbuild';
+
+const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
+
+export async function buildVendor(){
+  const output=join(root,'vendor','supabase-js.mjs');
+  await mkdir(dirname(output),{recursive:true});
+  await build({
+    entryPoints:[join(root,'node_modules','@supabase','supabase-js','dist','index.mjs')],
+    bundle:true,format:'esm',minify:true,target:'es2020',legalComments:'none',
+    banner:{js:'/* @supabase/supabase-js, MIT License. Bundled for the browser. */'},
+    outfile:output
+  });
+  console.log('Vendor updated: '+output);
+  return output;
+}
+
+if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))await buildVendor();

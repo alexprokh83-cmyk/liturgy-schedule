@@ -1,0 +1,10 @@
+node_modules/
+.env
+.env.local
+.env.*.local
+cloud-site/
+*.log
+.DS_Store
+TECHNICAL.md
+AUDIT_REPORT.md
+seed-for-editor.txt

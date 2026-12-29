@@ -1,0 +1,23 @@
+{
+  "name": "liturgy-schedule",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server.mjs",
+    "build": "node build.mjs",
+    "preview": "node preview.mjs",
+    "vendor": "node scripts/build-vendor.mjs",
+    "test": "node --test core.test.mjs",
+    "verify": "node scripts/verify-auth.mjs",
+    "import-archive": "node scripts/import-archive.mjs"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.121.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
