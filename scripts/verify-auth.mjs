@@ -33,6 +33,11 @@ if(auditCheck.error?.code==='PGRST205'||/audit_log/i.test(auditCheck.error?.mess
 else if(auditCheck.error)console.log('INFO audit_log: '+auditCheck.error.message);
 else console.log('OK  audit_log: таблица доступна');
 
+const calendarCheck=await supabase.from('calendar_reference').select('id').limit(1);
+if(calendarCheck.error?.code==='PGRST205'||/calendar_reference/i.test(calendarCheck.error?.message||''))console.log('INFO calendar_reference: таблицы ещё нет — выполните 2026_calendar_reference.sql');
+else if(calendarCheck.error)console.log('INFO calendar_reference: '+calendarCheck.error.message);
+else console.log('OK  calendar_reference: таблица доступна');
+
 const checks=[
   ['GET /rest/v1/churches (JWT)',()=>supabase.from('churches').select('id,name').order('id').limit(3)],
   ['GET /rest/v1/rules (JWT)',()=>supabase.from('rules').select('id,feast').order('id').limit(3)],
