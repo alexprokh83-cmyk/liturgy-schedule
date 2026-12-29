@@ -11,24 +11,24 @@ drop policy if exists "churches read" on public.churches;
 drop policy if exists "churches write non-bishop" on public.churches;
 create policy "churches read" on public.churches for select to authenticated using (true);
 create policy "churches write non-bishop" on public.churches for all to authenticated
-  using (lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhiere.zp@ukr.net')
-  with check (lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhiere.zp@ukr.net');
+  using (lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhierey.zp@ukr.net')
+  with check (lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhierey.zp@ukr.net');
 
 drop policy if exists "authenticated full access" on public.rules;
 drop policy if exists "rules read" on public.rules;
 drop policy if exists "rules write non-bishop" on public.rules;
 create policy "rules read" on public.rules for select to authenticated using (true);
 create policy "rules write non-bishop" on public.rules for all to authenticated
-  using (lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhiere.zp@ukr.net')
-  with check (lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhiere.zp@ukr.net');
+  using (lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhierey.zp@ukr.net')
+  with check (lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhierey.zp@ukr.net');
 
 drop policy if exists "authenticated full access" on public.schedule_entries;
 drop policy if exists "entries read" on public.schedule_entries;
 drop policy if exists "entries write non-bishop" on public.schedule_entries;
 create policy "entries read" on public.schedule_entries for select to authenticated using (true);
 create policy "entries write non-bishop" on public.schedule_entries for all to authenticated
-  using (lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhiere.zp@ukr.net')
-  with check (lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhiere.zp@ukr.net');
+  using (lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhierey.zp@ukr.net')
+  with check (lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhierey.zp@ukr.net');
 
 -- Calendar reference: everyone reads; only the administrator imports/updates.
 drop policy if exists "authenticated full access" on public.calendar_reference;
@@ -45,8 +45,8 @@ drop policy if exists "service_catalog read" on public.service_catalog;
 drop policy if exists "service_catalog write non-bishop" on public.service_catalog;
 create policy "service_catalog read" on public.service_catalog for select to authenticated using (true);
 create policy "service_catalog write non-bishop" on public.service_catalog for all to authenticated
-  using (lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhiere.zp@ukr.net')
-  with check (lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhiere.zp@ukr.net');
+  using (lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhierey.zp@ukr.net')
+  with check (lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhierey.zp@ukr.net');
 
 -- Color catalog: editor/admin edit; bishop only reads.
 drop policy if exists "authenticated full access" on public.color_catalog;
@@ -54,8 +54,8 @@ drop policy if exists "color_catalog read" on public.color_catalog;
 drop policy if exists "color_catalog write non-bishop" on public.color_catalog;
 create policy "color_catalog read" on public.color_catalog for select to authenticated using (true);
 create policy "color_catalog write non-bishop" on public.color_catalog for all to authenticated
-  using (lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhiere.zp@ukr.net')
-  with check (lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhiere.zp@ukr.net');
+  using (lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhierey.zp@ukr.net')
+  with check (lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhierey.zp@ukr.net');
 
 -- History: only the administrator reads it. Editors still append their actions;
 -- the bishop is read-only. The log remains append-only.
@@ -65,7 +65,7 @@ create policy "audit read admin" on public.audit_log for select to authenticated
   using (lower(coalesce(auth.jwt() ->> 'email','')) = 'alexprokh@ukr.net');
 create policy "audit insert non-bishop" on public.audit_log for insert to authenticated
   with check (
-    lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhiere.zp@ukr.net'
+    lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhierey.zp@ukr.net'
     and lower(user_email) = lower(coalesce(auth.jwt() ->> 'email',''))
     and (user_id is null or user_id = auth.uid())
   );

@@ -27,8 +27,8 @@ create policy "district_catalog read" on public.district_catalog
   for select to authenticated using (true);
 create policy "district_catalog write non-bishop" on public.district_catalog
   for all to authenticated
-  using (lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhiere.zp@ukr.net')
-  with check (lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhiere.zp@ukr.net');
+  using (lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhierey.zp@ukr.net')
+  with check (lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhierey.zp@ukr.net');
 
 drop policy if exists "church_kind_catalog read" on public.church_kind_catalog;
 drop policy if exists "church_kind_catalog write non-bishop" on public.church_kind_catalog;
@@ -36,8 +36,8 @@ create policy "church_kind_catalog read" on public.church_kind_catalog
   for select to authenticated using (true);
 create policy "church_kind_catalog write non-bishop" on public.church_kind_catalog
   for all to authenticated
-  using (lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhiere.zp@ukr.net')
-  with check (lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhiere.zp@ukr.net');
+  using (lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhierey.zp@ukr.net')
+  with check (lower(coalesce(auth.jwt() ->> 'email','')) <> 'arhierey.zp@ukr.net');
 
 revoke all on public.district_catalog from anon;
 revoke all on public.district_catalog from public;

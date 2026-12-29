@@ -12,7 +12,7 @@ let year=Math.max(2027,Number(today.slice(0,4))), month=1, page='schedule', mode
 let statsYear=year, statsMonth=0, statsDistrict='all', statsChurch='all', statsView='all';
 let cloudError='', accessMessage='', loginError='', loginEmail='';
 const APP_USERS=[
-  {role:'bishop',label:'Архиерей',email:'arhiere.zp@ukr.net',note:'Просмотр, печать и благословение месяца'},
+  {role:'bishop',label:'Архиерей',email:'arhierey.zp@ukr.net',note:'Просмотр, печать и благословение месяца'},
   {role:'editor',label:'Редактор',email:'genaelin2202@gmail.com',note:'Редактирование графика и справочников'},
   {role:'admin',label:'Администратор',email:'alexprokh@ukr.net',note:'Полный доступ: история, календарь, база'}
 ];

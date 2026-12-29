@@ -173,7 +173,7 @@ npm run import-calendar -- --year 2027 --push     # собрать и сразу
 
 Для нового проекта выполните `bootstrap.sql`, затем `2026_service_catalog.sql`, `2026_role_access.sql`, `2026_rule_color_wine.sql`, `2026_church_dictionaries.sql`, `2026_blessing.sql`, затем при необходимости `archive_2026.sql`. Для существующей базы выполните `supabase_access.sql`, `2026_annual_quota.sql`, `2026_audit_log.sql`, `2026_calendar_reference.sql`, `2026_service_catalog.sql`, `2026_role_access.sql`, `2026_rule_color_wine.sql`, `2026_church_dictionaries.sql` и `2026_blessing.sql`. Файл `2026_service_catalog.sql` запускайте после `supabase_access.sql` (он обновляет SQL-представление), а `2026_role_access.sql` — после `2026_service_catalog.sql` (он меняет политики таблиц). `2026_blessing.sql` запускайте после `2026_audit_log.sql` и `2026_service_catalog.sql`. `2026_status_cleanup.sql` больше не нужен — не запускайте его.
 
-3. В Authentication → Users создайте (или подтвердите) три аккаунта: `arhiere.zp@ukr.net` (Архиерей), `genaelin2202@gmail.com` (Редактор), `alexprokh@ukr.net` (Администратор), задайте пароли и отключите «Allow new users to sign up».
+3. В Authentication → Users создайте (или подтвердите) три аккаунта: `arhierey.zp@ukr.net` (Архиерей), `genaelin2202@gmail.com` (Редактор), `alexprokh@ukr.net` (Администратор), задайте пароли и отключите «Allow new users to sign up».
 4. В `.env` укажите только публичные ключи:
 
 ```env

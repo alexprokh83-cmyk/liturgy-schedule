@@ -49,7 +49,7 @@ declare
   v_existing timestamptz;
   v_entity text;
 begin
-  if v_email <> 'arhiere.zp@ukr.net' then
+  if v_email <> 'arhierey.zp@ukr.net' then
     raise exception 'Благословить график может только архиерей.' using errcode = '42501';
   end if;
   if p_year is null or p_month is null or p_year < 1900 or p_year > 2099 or p_month < 1 or p_month > 12 then
