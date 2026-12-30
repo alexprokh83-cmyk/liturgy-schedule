@@ -56,7 +56,8 @@ function changedEntryMonths(prevEntries,nextEntries){
 }
 let authSession=null, supabase=null, cloudState=config.cloud?'checking':'local', cloudLoaded=false, cloudLoadPromise=null;
 let warningDays=30, churchExtrasPresent=true, rulesExtrasPresent=true, editing=null, candidateIds=[], wineTouched=false, timeTouched=false;
-let audit=[], auditAvailable=false, auditError='', auditSection='all', auditUser='all', auditSearch='';
+let audit=[], auditAvailable=false, auditError='', auditSection='all', auditUser='all', auditSearch='', auditPageNo=1;
+const AUDIT_PAGE_SIZE=50;
 let calendarRefs=new Map(), calendarMonthKey='', calendarMonthLoading=false, calendarMonthLoaded=false, calendarMonthError='', calendarMonthRequest=0;
 let calendarMeta={checked:false,available:false,loading:false,year:null,count:0,lastUpdate:null,error:''};
 let calendarImport=null, printCalendar=false;
@@ -68,11 +69,11 @@ try{sidebarCollapsed=localStorage.getItem('liturgy-sidebar-collapsed')==='1';}ca
 try{if(window.matchMedia('(max-width:1400px)').matches)sidebarCollapsed=true;}catch{}
 try{const saved=Number(localStorage.getItem('liturgy-warning-days-v2'));if(Number.isFinite(saved)&&saved>=1&&saved<=365)warningDays=Math.round(saved);}catch{}
 const authKey=()=>config.anonKey||config.publishableKey||'';
-const emptyData=()=>({churches:[],rules:[],entries:[],catalog:structuredClone(DEFAULT_CATALOG),colors:structuredClone(DEFAULT_COLORS),districts:structuredClone(DEFAULT_DISTRICTS),kinds:structuredClone(DEFAULT_CHURCH_KINDS),quotaCategories:structuredClone(DEFAULT_QUOTA_CATEGORIES),blessings:[],catalogAvailable:false,catalogColorRequiredAvailable:false,colorsAvailable:false,districtCatalogAvailable:false,kindCatalogAvailable:false,quotaCatalogAvailable:false,quotaCategoryAvailable:false,quotaSnapshotsAvailable:false,lastQuotaSnapshot:null,blessingsAvailable:false,characteristicsReady:false});
+const emptyData=()=>({churches:[],rules:[],entries:[],catalog:structuredClone(DEFAULT_CATALOG),colors:structuredClone(DEFAULT_COLORS),districts:structuredClone(DEFAULT_DISTRICTS),kinds:structuredClone(DEFAULT_CHURCH_KINDS),quotaCategories:structuredClone(DEFAULT_QUOTA_CATEGORIES),blessings:[],catalogAvailable:false,catalogColorRequiredAvailable:false,catalogQuickAddAvailable:false,colorsAvailable:false,districtCatalogAvailable:false,kindCatalogAvailable:false,quotaCatalogAvailable:false,quotaCategoryAvailable:false,quotaSnapshotsAvailable:false,lastQuotaSnapshot:null,blessingsAvailable:false,characteristicsReady:false});
 let seed=config.cloud?{churches:[],rules:[],archive:[]}:await (await fetch('/seed.json')).json();
 const storageKey='liturgy-workspace-v1';
 const quotaSnapshotKey='liturgy-quota-snapshot-v1';
-const localDefaults=()=>({churches:seed.churches,rules:seed.rules,entries:[],catalog:structuredClone(DEFAULT_CATALOG),colors:structuredClone(DEFAULT_COLORS),districts:structuredClone(DEFAULT_DISTRICTS),kinds:structuredClone(DEFAULT_CHURCH_KINDS),quotaCategories:structuredClone(DEFAULT_QUOTA_CATEGORIES),blessings:[],catalogAvailable:true,catalogColorRequiredAvailable:true,colorsAvailable:true,districtCatalogAvailable:true,kindCatalogAvailable:true,quotaCatalogAvailable:true,quotaCategoryAvailable:true,quotaSnapshotsAvailable:true,lastQuotaSnapshot:null,blessingsAvailable:false,characteristicsReady:true});
+const localDefaults=()=>({churches:seed.churches,rules:seed.rules,entries:[],catalog:structuredClone(DEFAULT_CATALOG),colors:structuredClone(DEFAULT_COLORS),districts:structuredClone(DEFAULT_DISTRICTS),kinds:structuredClone(DEFAULT_CHURCH_KINDS),quotaCategories:structuredClone(DEFAULT_QUOTA_CATEGORIES),blessings:[],catalogAvailable:true,catalogColorRequiredAvailable:true,catalogQuickAddAvailable:true,colorsAvailable:true,districtCatalogAvailable:true,kindCatalogAvailable:true,quotaCatalogAvailable:true,quotaCategoryAvailable:true,quotaSnapshotsAvailable:true,lastQuotaSnapshot:null,blessingsAvailable:false,characteristicsReady:true});
 try{
   if(config.cloud)data=emptyData();
   else{const saved=JSON.parse(localStorage.getItem(storageKey));data=saved?{...localDefaults(),...saved,catalog:Array.isArray(saved.catalog)&&saved.catalog.length?saved.catalog:structuredClone(DEFAULT_CATALOG),colors:Array.isArray(saved.colors)&&saved.colors.length?saved.colors:structuredClone(DEFAULT_COLORS),catalogAvailable:true,colorsAvailable:true,characteristicsReady:true}:localDefaults();}
@@ -89,6 +90,10 @@ function catalogRows(kind=null){
   return catalogAllRows().filter(c=>c.active!==false&&(!kind||c.kind===kind));
 }
 function catalogColorRequired(item){return item?.color_required!==false;}
+function quickAddTypes(){
+  if(config.cloud&&!data.catalogQuickAddAvailable)return [LITURGY,VIGIL,GREAT_VESPERS,EVENT];
+  return catalogAllRows().filter(c=>(c.kind==='service'||c.kind==='event')&&c.active!==false&&c.quick_add===true).map(c=>c.name);
+}
 function catalogColorRequiredCell(item){
   if(item?.kind==='characteristic')return '—';
   return catalogColorRequired(item)?'<span class="cat-status cat-on">обязателен</span>':'<span class="cat-status cat-off">не обязателен</span>';
@@ -284,6 +289,20 @@ function buildAuditEvents(prev,next){
     for(const old of prev[key]||[])if(!newMap.has(old.id))events.push({section:AUDIT_SECTIONS[key],action:'удалено',entity_id:old.id,entity_name:auditEntity(table,old),detail:'Удалена запись',changes:{}});
   }
   return events;
+}
+async function clearAuditLog(){
+  if(currentRole()!=='admin')return;
+  if(!confirm('Очистить журнал действий? Все записи будут удалены. Останется только одна запись о самой очистке. Отменить действие нельзя.'))return;
+  try{
+    const result=await api('rpc/clear_audit_log','POST',{},'','return=representation',true);
+    auditSearch='';auditSection='all';auditUser='all';auditPageNo=1;
+    await loadAudit();render();
+    toast('Журнал очищен. Удалено записей: '+(result?.deleted??'—'));
+  }catch(e){
+    const msg=String(e?.message||e);
+    if(/clear_audit_log/i.test(msg)&&(e?.status===404||e?.status===400||/does not exist/i.test(msg)))error('Выполните 2026_clear_audit_log.sql в Supabase SQL Editor — функция очистки журнала ещё не создана.');
+    else error(msg);
+  }
 }
 async function loadAudit(){
   auditError='';
@@ -485,7 +504,7 @@ function renderLogin(){
 }
 async function signOut(){
   try{if(supabase)await supabase.auth.signOut();}catch{}
-  authSession=null; cloudLoaded=false; cloudState='signedOut'; data=emptyData(); mode='local'; accessMessage=''; loginError=''; loginEmail=''; page='schedule'; search=''; editing=null; candidateIds=[]; audit=[]; auditAvailable=false; auditError=''; resetCalendarState(); printCalendar=false;
+  authSession=null; cloudLoaded=false; cloudState='signedOut'; data=emptyData(); mode='local'; accessMessage=''; loginError=''; loginEmail=''; page='schedule'; search=''; editing=null; candidateIds=[]; audit=[]; auditAvailable=false; auditError=''; auditPageNo=1; resetCalendarState(); printCalendar=false;
   if(modal.open)modal.close();
   render();toast('Вы вышли из кабинета');
 }
@@ -567,11 +586,11 @@ async function loadCloud(){
     cloudState='loading';cloudError='';render();
     try{
       const [churches,rules,entries]=await Promise.all(['churches','rules','schedule_entries'].map(table=>allRows(table)));
-      let catalog=[],catalogAvailable=false,colors=[],colorsAvailable=false,characteristicsReady=false,catalogColorRequiredAvailable=false;
+      let catalog=[],catalogAvailable=false,colors=[],colorsAvailable=false,characteristicsReady=false,catalogColorRequiredAvailable=false,catalogQuickAddAvailable=false;
       let districts=structuredClone(DEFAULT_DISTRICTS),kinds=structuredClone(DEFAULT_CHURCH_KINDS),quotaCategories=structuredClone(DEFAULT_QUOTA_CATEGORIES),blessings=[],districtCatalogAvailable=false,kindCatalogAvailable=false,quotaCatalogAvailable=false,blessingsAvailable=false;
       let quotaCategoryAvailable=churches.some(c=>c&&typeof c==='object'&&Object.prototype.hasOwnProperty.call(c,'quota_category'));
       let quotaSnapshotsAvailable=false,lastQuotaSnapshot=null;
-      try{catalog=await allRows('service_catalog');catalogAvailable=true;try{await api('service_catalog','GET',null,'?select=color_required&limit=1');catalogColorRequiredAvailable=true;}catch{}}catch{}
+      try{catalog=await allRows('service_catalog');catalogAvailable=true;try{await api('service_catalog','GET',null,'?select=color_required&limit=1');catalogColorRequiredAvailable=true;}catch{}try{await api('service_catalog','GET',null,'?select=quick_add&limit=1');catalogQuickAddAvailable=true;}catch{}}catch{}
       try{colors=await allRows('color_catalog','code');colorsAvailable=true;}catch{}
       try{districts=await allRows('district_catalog','name');districtCatalogAvailable=true;}catch{}
       try{kinds=await allRows('church_kind_catalog','name');kindCatalogAvailable=true;}catch{}
@@ -580,7 +599,7 @@ async function loadCloud(){
       try{blessings=await allRows('schedule_blessings','year,month');blessingsAvailable=true;}catch{}
       try{await api('schedule_entries','GET',null,'?select=characteristics&limit=1');characteristicsReady=true;}catch{}
       try{await api('rules','GET',null,'?select=color,wine&limit=1');rulesExtrasPresent=true;}catch{rulesExtrasPresent=false;}
-      data={churches,rules,entries,catalog:catalog.length?catalog:structuredClone(DEFAULT_CATALOG),colors:colors.length?colors:structuredClone(DEFAULT_COLORS),districts:districts.length?districts:structuredClone(DEFAULT_DISTRICTS),kinds:kinds.length?kinds:structuredClone(DEFAULT_CHURCH_KINDS),quotaCategories:quotaCategories.length?quotaCategories:structuredClone(DEFAULT_QUOTA_CATEGORIES),blessings,catalogAvailable,catalogColorRequiredAvailable,colorsAvailable,districtCatalogAvailable,kindCatalogAvailable,quotaCatalogAvailable,quotaCategoryAvailable,quotaSnapshotsAvailable,lastQuotaSnapshot,blessingsAvailable,characteristicsReady};
+      data={churches,rules,entries,catalog:catalog.length?catalog:structuredClone(DEFAULT_CATALOG),colors:colors.length?colors:structuredClone(DEFAULT_COLORS),districts:districts.length?districts:structuredClone(DEFAULT_DISTRICTS),kinds:kinds.length?kinds:structuredClone(DEFAULT_CHURCH_KINDS),quotaCategories:quotaCategories.length?quotaCategories:structuredClone(DEFAULT_QUOTA_CATEGORIES),blessings,catalogAvailable,catalogColorRequiredAvailable,catalogQuickAddAvailable,colorsAvailable,districtCatalogAvailable,kindCatalogAvailable,quotaCatalogAvailable,quotaCategoryAvailable,quotaSnapshotsAvailable,lastQuotaSnapshot,blessingsAvailable,characteristicsReady};
       mode='supabase';cloudLoaded=true;cloudState='ready';applyCatalog();
       churchExtrasPresent=churches.length?['annual_quota','default_wine','state'].every(k=>Object.prototype.hasOwnProperty.call(churches[0],k)):true;
       await loadAudit();
@@ -622,19 +641,33 @@ function invalidatedBlessingsBanner(){
   const first=rows[0],list=rows.map(b=>monthNames[b.month-1]+' '+b.year).join(', ');
   return '<div class="notice warn rebless-banner"><b>Требуется переблагословение:</b> '+esc(list)+'. '+
     (can('bless')?'Откройте месяц и нажмите «БЛАГОСЛОВЛЯЮ».':'Месяц должен повторно благословить архиерей.')+
-    ' <button type="button" class="textbutton" data-open-invalidated="'+esc(first.year+'-'+String(first.month).padStart(2,'0'))+'">Открыть '+esc(monthNames[first.month-1]+' '+first.year)+'</button></div>';
+    ' <button type="button" class="textbutton" data-open-invalidated="'+esc(first.year+'-'+String(first.month).padStart(2,'0'))+'">Открыть '+esc(monthNames[first.month-1]+' '+first.year)+'</button>'+
+    (currentRole()==='admin'?' <button type="button" class="textbutton" data-nav="settings">Снять в настройках</button>':'')+'</div>';
+}
+const NAV_ICONS={
+  schedule:'<rect x="3.5" y="5.5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path class="accent" d="M12 7.5v6.5M9.4 10.2h5.2"/><path class="accent" d="M7.5 14.8h2M14.5 14.8h2M7.5 17.8h2M14.5 17.8h2"/>',
+  stats:'<path d="M3.5 20.2h17"/><rect class="accent" x="7" y="13.5" width="3" height="6.7" rx="1"/><rect x="10.7" y="9.6" width="3" height="10.6" rx="1"/><rect class="accent" x="14.4" y="5.7" width="3" height="14.5" rx="1"/>',
+  churches:'<path d="M12 2.5v4M10 4.5h4"/><path d="M12 7c-2.2 1.7-3.8 3.5-3.8 5.7 0 1.5 1.1 2.6 2.5 3.3h2.6c1.4-.7 2.5-1.8 2.5-3.3C15.8 10.5 14.2 8.7 12 7z"/><path d="M8.4 16h7.2l4 4.4H4.4z"/><path d="M5 20.4v1.6M19 20.4v1.6M5 22h14"/><path d="M10.4 22v-2.7a1.6 1.6 0 0 1 3.2 0V22"/><path class="accent" d="M8.3 18.2h1.8M13.9 18.2h1.8"/>',
+  rules:'<rect x="4.5" y="3" width="15" height="18" rx="3"/><path d="M7.5 3v18"/><path class="accent" d="M12 5.8v4M10 7.8h4"/><path class="accent" d="M8.8 12l1.6 1.6 2.8-2.8"/><path d="M14.8 12h2.2M14.8 15h2.2M8.8 18h8.2"/>',
+  catalog:'<rect x="5" y="3" width="14" height="18" rx="3"/><path d="M8.5 3v18"/><path d="M5 7h3.5M5 11h3.5M5 15h3.5M5 19h3.5"/><path class="accent" d="M11.5 7.5h5M11.5 11.5h4M11.5 15.5h5"/><path class="accent" d="M14 21l-2.4 1.4v-3.4"/>',
+  audit:'<path d="M4 11.5a8.5 8.5 0 1 1 2.4 7.4"/><path class="accent" d="M3.4 6.5v5h5"/><circle cx="12.5" cy="12.5" r="6.6"/><path d="M12.5 9v3.7l2.6 1.5"/>',
+  print:'<path d="M7 9V4h9l3 3v2"/><path d="M16 4v3h3"/><rect x="4" y="9.5" width="16" height="8" rx="2"/><path d="M7 17.5h10v3.8H7z"/><rect class="accent" x="8.8" y="19" width="6.4" height="2.4" rx="0.7"/><path d="M7.3 13h3"/><circle cx="17" cy="13" r="1" fill="currentColor" stroke="none"/>',
+  settings:'<circle class="accent" cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>'
+};
+function navIcon(id){
+  return '<svg class="navicon-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'+(NAV_ICONS[id]||'')+'</svg>';
 }
 function shell(content){
   const nav=[
-    ['schedule','▦','График'],['stats','▥','Статистика'],['churches','⌂','Храмы'],['rules','◇','Правила'],['catalog','☰','Справочник'],
-    ...(can('history')?[['audit','◔','История']]:[]),
-    ['print','▤','Печать / PDF'],
-    ...(can('settings')?[['settings','⚙','Настройки']]:[])
+    ['schedule','График'],['stats','Статистика'],['churches','Храмы'],['rules','Правила'],['catalog','Справочник'],
+    ...(can('history')?[['audit','История']]:[]),
+    ['print','Печать / PDF'],
+    ...(can('settings')?[['settings','Настройки']]:[])
   ];
   return '<div class="layout page-'+esc(page)+(sidebarCollapsed?' sidebar-collapsed':'')+'"><aside>'+
     '<div class="brand"><button type="button" class="brandmark" data-sidebar-toggle title="Свернуть/развернуть меню" aria-label="Свернуть или развернуть меню"><img src="./assets/gerb-256.webp" alt="Герб Запорожской епархии"></button><button type="button" class="brandtext" data-nav="schedule" title="График богослужений"><strong>Богослужения</strong><small>Запорожская епархия</small></button></div>'+
-    '<div class="navlabel">РАБОЧЕЕ ПРОСТРАНСТВО</div><nav>'+nav.map(([id,icon,label])=>
-      '<button data-nav="'+id+'" class="navitem '+(page===id?'active':'')+'" title="'+label+'"><span>'+icon+'</span>'+label+'</button>').join('')+
+    '<div class="navlabel">РАБОЧЕЕ ПРОСТРАНСТВО</div><nav>'+nav.map(([id,label])=>
+      '<button data-nav="'+id+'" class="navitem '+(page===id?'active':'')+'" title="'+label+'"><span class="navicon">'+navIcon(id)+'</span>'+label+'</button>').join('')+
     '</nav><div class="sidefoot"><i></i> '+(config.cloud?'Облачный кабинет':mode==='local'?'Локальное хранение':'Supabase')+
     (config.cloud&&authSession?.user?.email?'<span class="sideuser">'+esc(authSession.user.email)+'</span>':'')+
     (authSession?'<button type="button" class="textbutton sideout" data-action="signout">Выйти</button>':'')+
@@ -653,6 +686,25 @@ function filters(){
     '</select></label><label>Год<input id="year" type="number" min="1900" max="2099" value="'+year+'"></label></div>';
 }
 function rowsForMonth(){return data.entries.filter(e=>e.date.startsWith(monthPrefix())).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));}
+function scheduleEntryIsEmpty(e){
+  if(isEventType(e.service_type)||e.church_id)return false;
+  const needsChoice=(e.status==='draft'||e.status==='choice')&&(e.status==='choice'||(Array.isArray(e.candidates)&&e.candidates.length>=2));
+  return !needsChoice;
+}
+function colorRequiredForEntry(e){
+  const kind=isEventType(e.service_type)?'event':'service';
+  const row=catalogAllRows().find(c=>c.kind===kind&&normalizeServiceType(c.name)===normalizeServiceType(e.service_type));
+  return row?catalogColorRequired(row):!isEventType(e.service_type);
+}
+function entryProblems(e){
+  if(e.status==='cancelled')return [];
+  const gaps=[];
+  if(!String(e.service_type||'').trim())gaps.push('не указан тип службы');
+  if(!isEventType(e.service_type)&&!e.church_id)gaps.push('не назначен храм');
+  if(colorRequiredForEntry(e)&&!String(e.color||'').trim())gaps.push('не указан цвет облачения');
+  if(!isEventType(e.service_type)&&isLiturgyType(e.service_type)&&!(Number(e.wine)>0))gaps.push('не указано вино');
+  return gaps;
+}
 function daysOfMonth(y,m){
   const count=new Date(Date.UTC(y,m,0)).getUTCDate();
   return Array.from({length:count},(_,i)=>y+'-'+String(m).padStart(2,'0')+'-'+String(i+1).padStart(2,'0'));
@@ -899,8 +951,9 @@ function emptyDeleteCell(date){
 }
 function entryRow(e,dateHtml='',calendarHtml=''){
   const sun=weekday(e.date)==='воскресенье',event=isEventType(e.service_type),edit=scheduleEditing();
-  const cls=[sun?'sunday':'',event?'event-row':''].filter(Boolean).join(' ');
-  return '<tr class="'+cls+'">'+calendarHtml+dateHtml+'<td class="timecell">'+(edit?'<button type="button" class="timebutton" data-edit="'+esc(e.id)+'" title="Изменить запись">'+esc(e.time)+'</button>':'<span class="timebutton">'+esc(e.time)+'</span>')+'</td>'+serviceCell(e)+
+  const gaps=blessingFor(year,month)?entryProblems(e):[];
+  const cls=[sun?'sunday':'',event?'event-row':'',gaps.length?'problem-row':''].filter(Boolean).join(' ');
+  return '<tr class="'+cls+'"'+(gaps.length?' title="'+esc('Пропуски: '+gaps.join('; '))+'"':'')+'>'+calendarHtml+dateHtml+'<td class="timecell">'+(edit?'<button type="button" class="timebutton" data-edit="'+esc(e.id)+'" title="Изменить запись">'+esc(e.time)+'</button>':'<span class="timebutton">'+esc(e.time)+'</span>')+'</td>'+serviceCell(e)+
     (event?eventChurchCell(e,!edit):entryChurchCell(e,!edit))+
     '<td class="colorcell">'+(event?'<span class="muted">—</span>':edit?colorInput(e):'<span>'+esc(e.color||'—')+'</span>')+'</td><td class="winecell">'+(event?'<span class="muted">—</span>':edit?wineInput(e):'<span>'+esc(e.wine)+'</span>')+'</td>'+
     readingCell(e,!edit)+'<td class="statuscell">'+statusSelect(e)+'</td>'+(edit?rowDeleteCell(e):'')+'</tr>';
@@ -1078,8 +1131,11 @@ function schedule(){
   if(config.cloud&&mode==='supabase'&&authSession&&!calendarMonthLoading&&(!calendarMonthLoaded||calendarMonthKey!==monthPrefix()))loadCalendarMonth();
   const rows=rowsForMonth();
   const unresolved=rows.filter(e=>!isEventType(e.service_type)&&!e.church_id&&e.status!=='cancelled').length;
+  const emptyRows=rows.filter(scheduleEntryIsEmpty);
+  const problemRows=blessingFor(year,month)?rows.filter(e=>e.status!=='cancelled'&&entryProblems(e).length).length:0;
   const confirmed=rows.filter(e=>e.status==='confirmed').length;
   const actions=(scheduleEditing()?'<button class="secondary addbutton" data-action="new" title="Добавить одну запись вручную">+ Запись</button>':'')+
+    (scheduleEditing()&&emptyRows.length?'<button class="secondary" data-action="delete-empty" title="Удалить все пустые служебные строки без храма за выбранный месяц">Удалить пустые строки ('+emptyRows.length+')</button>':'')+
     (config.cloud&&can('calendar')?'<button class="secondary" data-action="calendar-refresh" title="Заново загрузить справочный календарь выбранного месяца из базы. График и правила не меняются.">Перечитать календарь</button>':'')+
     (can('generate')&&scheduleEditing()?'<button class="primary" data-action="generate" title="Откроет выбор: добавить только недостающие строки или перезаполнить месяц с нуля. Сразу ничего не удаляется.">Сформировать месяц…</button>':'')+
     '<button class="secondary" data-nav="print" title="Печать только подтверждённых записей">Печать / PDF</button>'+
@@ -1092,12 +1148,14 @@ function schedule(){
     html+='<div class="notice warn"><b>Прошлый период доступен только для просмотра.</b> '+(rebless?'График изменён после благословения — архиерей может переблагословить месяц. ':'')+'Изменять прошлые месяцы и годы может только администратор.</div>';
   }
   if(config.cloud&&mode==='supabase'&&!data.blessingsAvailable)html+='<div class="notice warn"><b>Благословение графика пока не подключено.</b> Выполните <code>2026_blessing.sql</code> в Supabase SQL Editor — после этого появится кнопка архиерея и отметка о благословении.</div>';
+  if(problemRows)html+='<div class="notice danger"><b>Проблемные строки выделены красным ('+problemRows+').</b> Проверьте пропуски: не назначен храм, не указан цвет облачения по флагу, вино для Литургии.</div>';
   html+='<div class="schedule-tools"><div class="schedule-toolbar"><div class="schedfilters">'+scheduleFilters()+'</div><div class="kpirow">'+
     kpiChip('Записей в месяце',rows.length)+kpiChip('Без назначения',unresolved,'warn')+kpiChip('Подтверждено',confirmed,'ok')+'</div></div>'+
     '<div class="schedule-toolbar sub"><div class="legend"><span><i class="lg-sunday"></i>воскресенье</span><span><i class="lg-event"></i>событие / мероприятие</span><span><i class="lg-empty"></i>свободный день</span></div>'+
     '<input id="schedule-search" type="search" placeholder="Поиск храма, службы, праздника..." value="'+esc(scheduleSearch)+'" aria-label="Поиск по графику"></div>'+
     '<details class="schedule-help"><summary>Что делают кнопки?</summary><div class="schedule-help-body">'+
     '<span><b>+ Запись</b> — добавить одну запись вручную.</span>'+
+    (scheduleEditing()&&emptyRows.length?'<span><b>Удалить пустые строки</b> — удалить все пустые служебные строки без храма за месяц одним действием.</span>':'')+
     '<span><b>+ на дате</b> — быстро выбрать тип новой записи.</span>'+
     (config.cloud&&can('calendar')?'<span><b>Перечитать календарь</b> — заново загрузить справочный календарь месяца из базы; график не меняется.</span>':'')+
     (can('generate')?'<span><b>Сформировать месяц…</b> — откроет выбор: добавить недостающие, перезаполнить с нуля или перенести службы из прошлого года; сразу ничего не удаляется.</span>':'')+
@@ -1820,6 +1878,7 @@ async function saveCatalogItem(row,isNew){
   if(!name)throw Error('Укажите название.');
   const clean={id:row.id,name,kind:row.kind,default_time:String(row.default_time||'').slice(0,5),sort_order:Number(row.sort_order)||0,active:row.active!==false};
   if(!config.cloud||data.catalogColorRequiredAvailable)clean.color_required=row.color_required!==false;
+  if(!config.cloud||data.catalogQuickAddAvailable)clean.quick_add=row.quick_add===true;
   if(catalogAllRows().some(c=>c.id!==clean.id&&c.kind===clean.kind&&String(c.name||'').toLowerCase()===clean.name.toLowerCase()))throw Error('Такой тип уже есть в справочнике.');
   if(config.cloud){
     await api('service_catalog','POST',[clean]);
@@ -2042,6 +2101,13 @@ function auditWhen(value){
   if(Number.isNaN(d.getTime()))return {date:'—',time:'—'};
   return {date:d.toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric'}),time:d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})};
 }
+function auditPagerHtml(total,pages,start,end){
+  if(pages<=1)return '';
+  const prev=Math.max(1,auditPageNo-1),next=Math.min(pages,auditPageNo+1);
+  return '<div class="audit-pager"><span>Страница '+auditPageNo+' из '+pages+' · '+start+'–'+end+' из '+total+'</span>'+
+    '<div class="audit-pager-actions"><button type="button" class="secondary" data-audit-page="'+prev+'"'+(auditPageNo<=1?' disabled':'')+'>← Назад</button>'+
+    '<button type="button" class="secondary" data-audit-page="'+next+'"'+(auditPageNo>=pages?' disabled':'')+'>Вперёд →</button></div></div>';
+}
 function auditList(){
   const q=auditSearch.trim().toLowerCase();
   const rows=audit.filter(a=>
@@ -2050,17 +2116,22 @@ function auditList(){
     (!q||(a.entity_name+' '+a.action+' '+a.detail+' '+a.section+' '+a.user_email).toLowerCase().includes(q))
   );
   if(!rows.length)return '<div class="empty"><div class="emptyicon">◔</div><h2>Событий нет</h2><p>Изменения храмов, графика и правил будут появляться здесь.</p></div>';
-  return '<div class="tablewrap"><table class="audit-table"><thead><tr><th>Дата</th><th>Время</th><th>Раздел</th><th>Действие</th><th>Конкретика</th><th>Пользователь</th></tr></thead><tbody>'+
-    rows.map(a=>{const w=auditWhen(a.created_at);const action=[a.entity_name,a.action].filter(Boolean).join(' — ');
+  const pages=Math.max(1,Math.ceil(rows.length/AUDIT_PAGE_SIZE));
+  auditPageNo=Math.min(Math.max(1,auditPageNo),pages);
+  const start=(auditPageNo-1)*AUDIT_PAGE_SIZE,visible=rows.slice(start,start+AUDIT_PAGE_SIZE);
+  const pager=auditPagerHtml(rows.length,pages,start+1,start+visible.length);
+  return pager+'<div class="tablewrap"><table class="audit-table"><thead><tr><th>Дата</th><th>Время</th><th>Раздел</th><th>Действие</th><th>Конкретика</th><th>Пользователь</th></tr></thead><tbody>'+
+    visible.map(a=>{const w=auditWhen(a.created_at);const action=[a.entity_name,a.action].filter(Boolean).join(' — ');
       return '<tr><td>'+esc(w.date)+'</td><td>'+esc(w.time)+'</td><td>'+esc(a.section)+'</td><td><b>'+esc(action)+'</b></td><td class="audit-detail">'+esc(a.detail||'—')+'</td><td>'+esc(a.user_email)+'</td></tr>';}).join('')+
-    '</tbody></table></div>';
+    '</tbody></table></div>'+pager;
 }
 function auditPage(){
   if(!config.cloud)return header('ЖУРНАЛ','История действий','Кто, когда и что менял.')+
     '<section class="panel pad"><p class="muted">История действий ведётся в облачной версии кабинета. Локальный режим хранит данные только в этом браузере.</p></section>';
   const sections=[...new Set(audit.map(a=>a.section).filter(Boolean))].sort();
   const users=[...new Set(audit.map(a=>a.user_email).filter(Boolean))].sort();
-  let html=header('ЖУРНАЛ','История действий','Кто, когда и что менял.',button('audit-refresh','Обновить'));
+  const auditActions=button('audit-refresh','Обновить')+(currentRole()==='admin'&&auditAvailable?'<button type="button" class="secondary dangerbtn" data-action="clear-audit" title="Удалить все записи журнала; останется одна запись об очистке">Очистить лог</button>':'');
+  let html=header('ЖУРНАЛ','История действий','Кто, когда и что менял.',auditActions);
   if(!auditAvailable)html+='<div class="notice warn"><b>Журнал действий пока не создан.</b> '+esc(auditError||'Выполните 2026_audit_log.sql в Supabase SQL Editor.')+'</div>';
   else{
     html+='<div class="filters"><label>Раздел<select id="audit-section">'+option('all','Все',auditSection)+sections.map(s=>option(s,s,auditSection)).join('')+'</select></label>'+
@@ -2068,7 +2139,7 @@ function auditPage(){
       '<input id="audit-search" placeholder="Поиск по действию, объекту, конкретике" value="'+esc(auditSearch)+'"></div>';
   }
   html+='<section class="panel">'+(auditAvailable?'<div id="audit-list">'+auditList()+'</div>':'')+'</section>';
-  if(auditAvailable)html+='<p class="muted audit-note">Показаны последние 1000 событий. Журнал доступен только авторизованным сотрудникам.</p>';
+  if(auditAvailable)html+='<p class="muted audit-note">Загружены последние 1000 событий, по '+AUDIT_PAGE_SIZE+' на странице. Журнал доступен только авторизованным сотрудникам.</p>';
   return html;
 }
 function colorDisplayName(value){
@@ -2112,6 +2183,50 @@ function warningSettings(){
     '<p class="muted">Показывать ближайшую обязательную службу по правилам или уже запланированную запись для храма в пределах этого окна. Сохранение записи не блокируется.</p></section>';
 }
 const BACKUP_TABLES=[['churches','id'],['rules','id'],['schedule_entries','id'],['service_catalog','id'],['color_catalog','code'],['district_catalog','name'],['church_kind_catalog','name'],['quota_category_catalog','category'],['quota_snapshots','id'],['schedule_blessings','year,month'],['calendar_reference','ref_date,calendar_style'],['audit_log','id']];
+function quickAddSettingsSection(){
+  if(currentRole()!=='admin')return '';
+  if(config.cloud&&!data.catalogQuickAddAvailable)return '<section class="panel pad"><h2>Быстрое добавление записи</h2><p class="muted">Список ещё не подключён. Выполните <code>2026_quick_add_types.sql</code> после <code>2026_service_catalog.sql</code>.</p></section>';
+  const rows=catalogAllRows().filter(c=>(c.kind==='service'||c.kind==='event')&&c.active!==false);
+  if(!rows.length)return '';
+  return '<section class="panel pad quickadd-settings"><h2>Быстрое добавление записи</h2>'+
+    '<p class="muted">Отметьте типы, которые показываются в окне «Новая запись» при нажатии «+» на дате. Порядок кнопок берётся из справочника — поле «Порядок».'+(config.cloud?' Изменение общее для всех пользователей.':'')+'</p>'+
+    '<div class="quickadd-list">'+rows.map(c=>'<label class="quickadd-option"><input type="checkbox" data-quick-add-id="'+esc(c.id)+'" '+(c.quick_add===true?'checked':'')+'><span>'+esc(typeLabel(c.name))+'<small>'+esc(c.kind==='event'?'мероприятие':'служба')+' · порядок '+esc(c.sort_order)+'</small></span></label>').join('')+'</div>'+
+    '<div class="actions"><button type="button" class="secondary" data-save-quick-add>Сохранить список</button></div></section>';
+}
+async function saveQuickAddSettings(){
+  if(currentRole()!=='admin')return;
+  if(config.cloud&&!data.catalogQuickAddAvailable){error('Выполните 2026_quick_add_types.sql — список ещё не подключён.');return;}
+  const checked=new Set([...document.querySelectorAll('[data-quick-add-id]')].filter(i=>i.checked).map(i=>i.dataset.quickAddId));
+  if(!checked.size){error('Выберите хотя бы один тип для быстрого добавления.');return;}
+  const rows=catalogAllRows().filter(c=>(c.kind==='service'||c.kind==='event')&&c.active!==false);
+  const changes=rows.filter(c=>(c.quick_add===true)!==checked.has(c.id));
+  if(!changes.length){toast('Быстрый список не изменился');return;}
+  try{
+    if(config.cloud){
+      await Promise.all(changes.map(c=>api('service_catalog','PATCH',{quick_add:checked.has(c.id)},'?id=eq.'+encodeURIComponent(c.id),'return=minimal')));
+    }
+    for(const c of changes)c.quick_add=checked.has(c.id);
+    if(!config.cloud){try{localStorage.setItem(storageKey,JSON.stringify(data));}catch{}}
+    if(config.cloud)await logAudit([{section:AUDIT_SECTIONS.catalog,action:'изменено',entity_id:'quick-add',entity_name:'Быстрое добавление записи',detail:'Быстрый список: '+changes.map(c=>(checked.has(c.id)?'вкл ':'выкл ')+c.name).join('; '),changes:{}}]);
+    render();toast('Быстрый список сохранён');
+  }catch(e){error(e);}
+}
+function blessingResetSection(){
+  if(currentRole()!=='admin'||!config.cloud)return '';
+  if(!data.blessingsAvailable)return '<section class="panel pad"><h2>Служебные отметки благословения</h2><p class="muted">Таблица отметок благословения ещё не подключена. Выполните <code>2026_blessing.sql</code>.</p></section>';
+  const rows=(data.blessings||[]).filter(b=>b.invalidated_at).sort((a,b)=>a.year-b.year||a.month-b.month);
+  const list=rows.map(b=>{
+    const when=auditWhen(b.invalidated_at),old=auditWhen(b.blessed_at);
+    const who=b.invalidated_email?': '+b.invalidated_email:'';
+    return '<div class="blessing-reset-row"><div><b>'+esc(monthNames[b.month-1])+' '+esc(b.year)+'</b><small>Благословлено '+esc(old.date)+' · изменено '+esc(when.date)+' '+esc(when.time)+esc(who)+'</small></div>'+
+      '<button type="button" class="secondary dangerbtn" data-clear-blessing="'+esc(b.year+'-'+String(b.month).padStart(2,'0'))+'">Снять благословение</button></div>';
+  }).join('');
+  return '<section class="panel pad blessing-reset-panel"><h2>Служебные отметки благословения</h2>'+
+    '<p class="muted">Снятие убирает баннер «Требуется переблагословение» и делает месяц неблагословлённым. Данные графика, храмы, правила и история не изменяются; архиерей сможет благословить месяц заново.</p>'+
+    (rows.length?'<div class="blessing-reset-list">'+list+'</div>':'<p class="muted">Месяцев, требующих переблагословения, нет.</p>')+
+    (rows.length>1?'<div class="actions"><button type="button" class="secondary dangerbtn" data-clear-all-invalidated>Снять все изменённые ('+rows.length+')</button></div>':'')+
+    '</section>';
+}
 function backupSection(){
   return '<section class="panel pad"><h2>Резервная копия</h2><p class="muted">Скачивает JSON с храмами, правилами, графиком, справочниками, благословениями'+(config.cloud?', календарём и историей':'')+'. Это копия данных приложения; аккаунты Supabase Auth в файл не входят.</p>'+
     '<p class="muted">Для полного резервного копирования базы используйте Supabase → Database → Backups. JSON удобно хранить вне проекта и периодически обновлять.</p>'+
@@ -2144,11 +2259,46 @@ async function exportBackup(){
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   toast('Резервная копия скачана: '+name);
 }
+async function clearBlessing(key){
+  if(currentRole()!=='admin')return;
+  const m=/^(\d{4})-(\d{2})$/.exec(String(key||''));if(!m)return;
+  const y=Number(m[1]),mo=Number(m[2]),b=blessingFor(y,mo);
+  if(!b?.invalidated_at)return;
+  const label=monthNames[mo-1]+' '+y;
+  if(!confirm('Снять благословение за '+label+'? Баннер «Требуется переблагословение» исчезнет, месяц станет неблагословлённым. Данные графика не изменятся.'))return;
+  try{
+    await api('rpc/clear_schedule_blessing','POST',{p_year:y,p_month:mo},'','return=representation',true);
+    data.blessings=(data.blessings||[]).filter(x=>!(Number(x.year)===y&&Number(x.month)===mo));
+    render();toast('Благословение снято: '+label);
+  }catch(e){
+    const msg=String(e?.message||e);
+    if(/clear_schedule_blessing/i.test(msg)&&(e?.status===404||e?.status===400||/does not exist/i.test(msg)))error('Выполните 2026_blessing_reset.sql в Supabase SQL Editor — функция снятия благословения ещё не создана.');
+    else error(msg);
+  }
+}
+async function clearAllInvalidatedBlessings(){
+  if(currentRole()!=='admin')return;
+  const rows=(data.blessings||[]).filter(b=>b.invalidated_at).sort((a,b)=>a.year-b.year||a.month-b.month);
+  if(!rows.length)return;
+  const label=rows.map(b=>monthNames[b.month-1]+' '+b.year).join(', ');
+  if(!confirm('Снять благословение за изменённые месяцы: '+label+'? Баннер «Требуется переблагословение» исчезнет, месяцы станут неблагословлёнными. Данные графика не изменятся.'))return;
+  try{
+    await api('rpc/clear_invalidated_blessings','POST',{},'','return=representation',true);
+    data.blessings=(data.blessings||[]).filter(b=>!b.invalidated_at);
+    render();toast('Снято благословений: '+rows.length);
+  }catch(e){
+    const msg=String(e?.message||e);
+    if(/clear_invalidated_blessings/i.test(msg)&&(e?.status===404||e?.status===400||/does not exist/i.test(msg)))error('Выполните 2026_blessing_reset.sql в Supabase SQL Editor — функция снятия благословения ещё не создана.');
+    else error(msg);
+  }
+}
 function settings(){
   if(config.cloud)return header('ОБЛАЧНЫЙ КАБИНЕТ','Настройки','Данные графика хранятся в Supabase.')+
     migrationNotice()+
     warningSettings()+
     quotaSettingsSection()+
+    quickAddSettingsSection()+
+    blessingResetSection()+
     backupSection()+
     '<section class="panel pad"><h2>Аккаунт</h2><p>Текущий пользователь: <b>'+esc(authSession?.user?.email||'—')+'</b></p>'+
     '<p class="muted">Запросы выполняются с JWT-токеном активной сессии. Публичный ключ используется только как <code>apikey</code>.</p>'+
@@ -2159,6 +2309,7 @@ function settings(){
   return header('ДАННЫЕ','Настройки','Локальный демонстрационный режим.')+
     warningSettings()+
     quotaSettingsSection()+
+    quickAddSettingsSection()+
     backupSection()+
     '<section class="panel pad"><h2>Локальные данные</h2><p>Текущий источник — этот браузер. Данные сохраняются только на этом устройстве.</p>'+
     '<p class="muted">Для совместной работы откройте облачную сборку и войдите по email. Локальная сборка не подключается к Supabase.</p></section>'+
@@ -2724,8 +2875,9 @@ async function pickComboChurch(churchId){
 }
 function openQuickType(date){
   if(!scheduleEditing())return;
-  confirmDialog.innerHTML='<div class="confirmbox"><h2>Новая запись</h2><p class="confirmtitle">'+esc(shortDate(date))+' · выберите тип</p>'+
-    '<div class="quicktypes">'+[LITURGY,VIGIL,GREAT_VESPERS,EVENT].map(t=>'<button type="button" class="quicktype addbutton" data-quick-type="'+esc(t)+'" data-quick-type-date="'+esc(date)+'">'+esc(typeLabel(t))+'</button>').join('')+'</div>'+
+  const types=quickAddTypes();
+  const body=types.length?'<div class="quicktypes">'+types.map(t=>'<button type="button" class="quicktype addbutton" data-quick-type="'+esc(t)+'" data-quick-type-date="'+esc(date)+'">'+esc(typeLabel(t))+'</button>').join('')+'</div>':'<p class="muted">Быстрые типы не выбраны. Закройте окно и добавьте запись через «+ Запись» или попросите администратора настроить список.</p>';
+  confirmDialog.innerHTML='<div class="confirmbox"><h2>Новая запись</h2><p class="confirmtitle">'+esc(shortDate(date))+' · выберите тип</p>'+body+
     '<div class="confirmfoot"><button type="button" class="secondary" data-close-confirm>Отменить</button></div></div>';
   confirmDialog.showModal();
 }
@@ -2877,6 +3029,16 @@ async function deleteEntry(id,opts={}){
       undoDeleteState=null;toast('Запись удалена');
     }
   }catch(err){error(err);}
+}
+async function deleteEmptyRows(){
+  if(!scheduleEditing())return;
+  const empty=rowsForMonth().filter(scheduleEntryIsEmpty);
+  if(!empty.length){toast('Пустых строк без храма нет');return;}
+  const n=empty.length;
+  if(!confirm('Удалить '+n+' '+statsRu(n,'пустую строку','пустые строки','пустых строк')+' без храма за '+monthNames[month-1]+' '+year+'? Это действие нельзя отменить.'))return;
+  const ids=new Set(empty.map(e=>e.id)),next=clone();
+  next.entries=next.entries.filter(e=>!ids.has(e.id)).map(e=>ids.has(e.parent_id)?{...e,parent_id:null}:e);
+  try{await commit(next);toast('Удалено пустых строк: '+n);}catch(err){error(err);}
 }
 function openHideConfirm(kind,id){
   const what=kind==='day'?'свободный день':'подсказку правила';
@@ -3071,6 +3233,7 @@ async function exportWord(){
 async function doAction(action){
   if(['new-church','new-rule','new-catalog-service','new-catalog-event','new-catalog-characteristic','new-district','new-church-kind','generate','archive'].includes(action)&&!can('edit'))return;
   if(action==='new'&&!scheduleEditing())return;
+  if(action==='delete-empty'&&!scheduleEditing())return;
   if(action==='generate'&&(!can('generate')||!scheduleEditing()))return;
   if(action==='archive'&&!scheduleEditing())return;
   if(['quota-snapshot','quota-by-previous','quota-by-category','quota-restore','backup'].includes(action)&&currentRole()!=='admin')return;
@@ -3082,9 +3245,11 @@ async function doAction(action){
   if(action==='stats-open-schedule'){year=statsYear;if(statsMonth)month=statsMonth;page='schedule';render();return;}
   if(action==='stats-open-colors'){page='catalog';render();return;}
   if(!can('history')&&action==='audit-refresh')return;
+  if(action==='clear-audit'&&currentRole()!=='admin')return;
   if(!can('settings')&&action==='check-access')return;
   if(action==='reload')return location.reload();
   if(action==='new')return editEntry();
+  if(action==='delete-empty')return deleteEmptyRows();
   if(action==='new-church')return editChurch();
   if(action==='new-rule')return editRule();
   if(action==='new-catalog-service')return editCatalog(null,'service');
@@ -3102,6 +3267,7 @@ async function doAction(action){
   if(action==='signout')return signOut();
   if(action==='check-access')return checkAccess();
   if(action==='audit-refresh'){await loadAudit();render();return;}
+  if(action==='clear-audit')return clearAuditLog();
   if(action==='calendar-import')return openCalendarImport();
   if(action==='calendar-refresh')return refreshCalendarMonth();
   if(action==='generate')return openGenerateDialog();
@@ -3143,7 +3309,15 @@ document.addEventListener('click',ev=>{
   if(b.hasAttribute('data-sidebar-backdrop')){sidebarCollapsed=true;render();return;}
   if(b.dataset.openInvalidated){const parts=b.dataset.openInvalidated.split('-'),y=Number(parts[0]),m=Number(parts[1]);if(y>=1900&&m>=1&&m<=12){year=y;month=m;page='schedule';render();}return;}
   if(b.dataset.nav){page=b.dataset.nav;search='';if(window.matchMedia('(max-width:1400px)').matches)sidebarCollapsed=true;if(page==='audit'&&config.cloud&&mode==='supabase'){loadAudit().then(render);return;}render();return;}
+  if(b.dataset.auditPage){
+    auditPageNo=Math.max(1,Number(b.dataset.auditPage)||1);
+    const list=document.querySelector('#audit-list');if(list)list.innerHTML=auditList();
+    return;
+  }
   if(b.hasAttribute('data-toast-action')){if(b.dataset.toastAction==='undo-delete')undoDelete().catch(error);return;}
+  if(b.dataset.clearBlessing)return clearBlessing(b.dataset.clearBlessing).catch(error);
+  if(b.hasAttribute('data-clear-all-invalidated'))return clearAllInvalidatedBlessings().catch(error);
+  if(b.hasAttribute('data-save-quick-add'))return saveQuickAddSettings().catch(error);
   if(b.dataset.deleteEntry)return requestDelete(b.dataset.deleteEntry);
   if(b.dataset.deleteInline)return requestDelete(b.dataset.deleteInline);
   if(b.dataset.deleteGhost)return openHideConfirm('suggestion',b.dataset.deleteGhost);
@@ -3196,8 +3370,8 @@ document.addEventListener('change',ev=>{
   if(ev.target.id==='stats-color-sort'){statsColorSort=ev.target.value;render();}
   if(ev.target.id==='stats-district'){statsDistrict=ev.target.value;statsWineShowAll=false;if(statsChurch!=='all'&&!statsChurchesForFilter().some(c=>c.id===statsChurch))statsChurch='all';render();}
   if(ev.target.id==='stats-church'){statsChurch=ev.target.value;statsWineShowAll=false;render();}
-  if(ev.target.id==='audit-section'){auditSection=ev.target.value;document.querySelector('#audit-list').innerHTML=auditList();}
-  if(ev.target.id==='audit-user'){auditUser=ev.target.value;document.querySelector('#audit-list').innerHTML=auditList();}
+  if(ev.target.id==='audit-section'){auditSection=ev.target.value;auditPageNo=1;document.querySelector('#audit-list').innerHTML=auditList();}
+  if(ev.target.id==='audit-user'){auditUser=ev.target.value;auditPageNo=1;document.querySelector('#audit-list').innerHTML=auditList();}
   if(ev.target.matches?.('[data-service-type]')){setInlineServiceType(ev.target.dataset.serviceType,ev.target.value).catch(error);return;}
   if(ev.target.matches?.('[data-status]')){setInlineStatus(ev.target.dataset.status,ev.target.value).catch(error);return;}
   if(ev.target.matches?.('[data-color]')){saveInlineColor(ev.target.dataset.color,ev.target.value).catch(error);return;}
@@ -3207,7 +3381,7 @@ document.addEventListener('change',ev=>{
 });
 document.addEventListener('input',ev=>{
   if(ev.target.id==='search'){search=ev.target.value;document.querySelector('#church-list').innerHTML=churchList();}
-  if(ev.target.id==='audit-search'){auditSearch=ev.target.value;document.querySelector('#audit-list').innerHTML=auditList();}
+  if(ev.target.id==='audit-search'){auditSearch=ev.target.value;auditPageNo=1;document.querySelector('#audit-list').innerHTML=auditList();}
   if(ev.target.id==='schedule-search'){scheduleSearch=ev.target.value;updateScheduleBody();}
   if(ev.target.id==='churchcombo-search'&&churchCombo){churchCombo.query=ev.target.value;renderChurchCombo();}
   if(ev.target.matches?.('[data-reading]')){

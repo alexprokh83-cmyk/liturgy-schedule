@@ -52,10 +52,10 @@ export const DEFAULT_QUOTA_CATEGORIES = [
   {category:5,quota:0,active:true}
 ];
 export const DEFAULT_CATALOG = [
-  {id:'svc-liturgy',name:LITURGY,kind:'service',sort_order:10,active:true,default_time:'09:00'},
-  {id:'svc-vigil',name:VIGIL,kind:'service',sort_order:20,active:true,default_time:'16:00'},
-  {id:'svc-great-vespers',name:GREAT_VESPERS,kind:'service',sort_order:30,active:true,default_time:'16:00'},
-  {id:'evt-event',name:EVENT,kind:'event',sort_order:40,active:true,default_time:'09:00'},
+  {id:'svc-liturgy',name:LITURGY,kind:'service',sort_order:10,active:true,default_time:'09:00',quick_add:true},
+  {id:'svc-vigil',name:VIGIL,kind:'service',sort_order:20,active:true,default_time:'16:00',quick_add:true},
+  {id:'svc-great-vespers',name:GREAT_VESPERS,kind:'service',sort_order:30,active:true,default_time:'16:00',quick_add:true},
+  {id:'evt-event',name:EVENT,kind:'event',sort_order:40,active:true,default_time:'09:00',quick_add:true},
   {id:'svc-moleben',name:'Молебен',kind:'service',sort_order:50,active:true,default_time:'09:00'},
   {id:'svc-presanctified',name:'Литургия Преждеосвященных Даров',kind:'service',sort_order:60,active:true,default_time:'09:00'},
   {id:'svc-memorial',name:'Заупокойная лития',kind:'service',sort_order:70,active:true,default_time:'09:00'},

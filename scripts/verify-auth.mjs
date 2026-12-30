@@ -44,6 +44,12 @@ else if(colorRequiredCheck.error?.code==='PGRST205'||/service_catalog/i.test(col
 else if(colorRequiredCheck.error)console.log('INFO service_catalog.color_required: '+colorRequiredCheck.error.message);
 else console.log('OK  service_catalog.color_required: колонка доступна');
 
+const quickAddCheck=await supabase.from('service_catalog').select('quick_add').limit(1);
+if(quickAddCheck.error?.code==='42703')console.log('INFO service_catalog.quick_add: колонки ещё нет — выполните 2026_quick_add_types.sql');
+else if(quickAddCheck.error?.code==='PGRST205'||/service_catalog/i.test(quickAddCheck.error?.message||''))console.log('INFO service_catalog: таблицы ещё нет — выполните 2026_service_catalog.sql');
+else if(quickAddCheck.error)console.log('INFO service_catalog.quick_add: '+quickAddCheck.error.message);
+else console.log('OK  service_catalog.quick_add: колонка доступна');
+
 const quotaCategoryCheck=await supabase.from('churches').select('quota_category').limit(1);
 if(quotaCategoryCheck.error?.code==='42703')console.log('INFO quota_category: колонки ещё нет — выполните 2026_quota_categories.sql');
 else if(quotaCategoryCheck.error)console.log('INFO quota_category: '+quotaCategoryCheck.error.message);

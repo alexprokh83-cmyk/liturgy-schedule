@@ -34,7 +34,10 @@ aside{position:sticky;top:0;align-self:start;height:100vh;overflow-y:auto;backgr
 .navlabel{color:#A8BFDD;margin:32px 10px 12px}
 nav{display:grid;gap:5px}
 .navitem{border:0;background:transparent;color:#DCE9F9;text-align:left;padding:12px 13px;border-radius:10px;font-size:15px;display:flex;align-items:center;gap:13px;transition:background .16s,color .16s}
-.navitem span{width:21px;font-size:20px;text-align:center}
+.navitem .navicon{width:23px;height:23px;display:grid;place-items:center;flex:0 0 auto}
+.navitem .navicon-svg{width:22px;height:22px;display:block;overflow:visible}
+.navitem .navicon-svg .accent{stroke:#78AAFF}
+.navitem.active .navicon-svg .accent{stroke:#DCEBFF}
 .navitem:hover{background:#1A3E6D}
 .navitem.active{background:linear-gradient(90deg,#2F6FED,#1B4B8F);color:#fff;font-weight:650;box-shadow:0 6px 18px #020C1C33}
 .sidefoot{margin-top:auto;padding:28px 9px 0;font-size:13px;color:#D7E4F5}
@@ -262,10 +265,15 @@ option.exhausted{color:#9A9FA2}
 .accessline{background:#EAF2FF;border:1px solid #C4D8F2;border-radius:10px;padding:9px 12px;color:#1D3F70;font-size:13px}
 .notice{border-radius:12px;padding:12px 15px;margin:0 0 16px;line-height:1.5;font-size:13px}
 .notice.warn{background:#FFF6DF;border:1px solid #E8C97D;color:#694B08}
+.notice.danger{background:#FFF2F2;border:1px solid #E9A3A3;color:#8A2222}
 .notice code{background:#FFFBEE;border-color:#EADBB9}
 .audit-table td:nth-child(4){min-width:220px}
 .audit-detail{white-space:pre-wrap;max-width:520px;line-height:1.45}
 .audit-note{padding:0 19px 14px}
+.audit-pager{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 19px;border-bottom:1px solid var(--line);background:#F8FBFF;font-size:12px;color:#4D6787}
+.audit-pager:last-child{border-top:1px solid var(--line);border-bottom:0}
+.audit-pager-actions{display:flex;gap:8px}
+.audit-pager-actions button{padding:6px 10px;font-size:12px}
 #audit-search{flex:1;min-width:220px}
 .calendar-cell{min-width:215px;max-width:330px;font-size:12px;line-height:1.4}
 .calendar-cell b{display:block;color:#1E3A5F;font-weight:650}
@@ -310,6 +318,17 @@ option.exhausted{color:#9A9FA2}
 .quota-admin-text b{color:#1E416B;font-size:13px}
 .quota-admin-text small{color:#5A708C;font-size:11.5px;line-height:1.35}
 .quota-admin-actions{display:flex;gap:8px;flex-wrap:wrap}
+.quickadd-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px;margin:12px 0}
+.quickadd-option{display:flex;align-items:flex-start;gap:9px;padding:9px 11px;border:1px solid #DCE7F4;border-radius:10px;background:#FBFDFF;cursor:pointer;font-size:13px}
+.quickadd-option input{margin-top:2px;flex:0 0 auto}
+.quickadd-option small{display:block;margin-top:2px;color:#6B7E96;font-size:11.5px}
+.quickadd-option:has(input:checked){border-color:#9CBDF4;background:#F2F7FF}
+.blessing-reset-list{display:grid;gap:8px;margin:12px 0}
+.blessing-reset-row{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:10px 12px;border:1px solid #F0C2C2;border-radius:10px;background:#FFF8F8}
+.blessing-reset-row b{display:block;color:#6F2525}
+.blessing-reset-row small{display:block;margin-top:2px;color:#806B6B;font-size:11.5px;line-height:1.35}
+.blessing-reset-row button{white-space:nowrap}
+.blessing-reset-panel .actions{margin-top:10px}
 .stats-filters .quota-note{margin:10px 0 0}
 .stats-filters label{font-size:12px;color:#4D6787}
 .stats-kpis{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
@@ -542,6 +561,9 @@ tr.sunday .datecell small{font-weight:700}
 .schedule-table tr.event-row:hover{background:#FFF2CF}
 .schedule-table tr.event-row td.datecell,.schedule-table tr.event-row td.calendar-daycell{background:#FFF8E6}
 .schedule-table tr.sunday td.datecell,.schedule-table tr.sunday td.calendar-daycell{background:#FFF2F5}
+.schedule-table tr.problem-row td{background:#FFF1F1!important}
+.schedule-table tr.problem-row:hover td{background:#FFE5E5!important}
+.schedule-table tr.problem-row td:first-child{box-shadow:inset 4px 0 0 #D92D20}
 .schedule-table tr.rule-ghost td.datecell,.schedule-table tr.rule-ghost td.calendar-daycell{background:#FAFCFF}
 .schedule-table tr.empty-day td.datecell,.schedule-table tr.empty-day td.calendar-daycell{background:#FCFDFF}
 .schedule-table tbody tr.sunday{background:#FFF2F5}
@@ -681,7 +703,7 @@ tr.sunday .datecell small{font-weight:700}
 .layout.sidebar-collapsed .brandmark{width:46px;height:46px}
 .layout.sidebar-collapsed .navlabel,.layout.sidebar-collapsed .sidefoot{display:none}
 .layout.sidebar-collapsed .navitem{justify-content:center;gap:0;padding:11px 0;font-size:0}
-.layout.sidebar-collapsed .navitem span{width:auto;font-size:22px}
+.layout.sidebar-collapsed .navitem .navicon{width:auto}
 .layout.sidebar-collapsed .sidebar-toggle{top:28px}
 @media(max-width:1400px){
   .layout{grid-template-columns:72px minmax(0,1fr)}
