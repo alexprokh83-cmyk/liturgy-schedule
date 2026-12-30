@@ -9,7 +9,7 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const option=(v,label,selected,cls='')=>'<option value="'+esc(v)+'" '+(String(v)===String(selected)?'selected':'')+(cls?' class="'+esc(cls)+'"':'')+'>'+esc(label)+'</option>';
 const today=iso(new Date());
 let year=Math.max(2027,Number(today.slice(0,4))), month=1, page='schedule', mode='local', search='', stateFilter='all', data;
-let statsYear=year, statsMonth=0, statsDistrict='all', statsChurch='all', statsView='all', statsSort='name-asc';
+let statsYear=year, statsMonth=0, statsDistrict='all', statsChurch='all', statsView='all', statsSort='name-asc', statsTab='services', statsDataMode='confirmed', statsWineView='church', statsWineSort='bottles-desc', statsColorSort='count-desc', statsWineShowAll=false;
 let cloudError='', accessMessage='', loginError='', loginEmail='';
 const APP_USERS=[
   {role:'bishop',label:'Архиерей',email:'arhierey.zp@ukr.net',note:'Редактирование графика, печать и благословение месяца (без формирования месяца и календаря)'},
@@ -1205,6 +1205,78 @@ function statsServiceEntries(entries){return entries.filter(e=>e.status!=='cance
 function statsEventEntries(entries){return entries.filter(e=>e.status!=='cancelled'&&isEventType(e.service_type));}
 function statsMonthOf(e){return Number(e.date.slice(5,7));}
 function statsYearEntries(){return data.entries.filter(e=>e.date.startsWith(statsYear+'-'));}
+function statsInScope(e){
+  if(statsChurch!=='all')return e.church_id===statsChurch;
+  if(statsDistrict!=='all'){const c=church(e.church_id);return !!(c&&(c.district||'Без благочиния')===statsDistrict);}
+  return true;
+}
+function statsTabLabel(tab=statsTab){return tab==='wine'?'Вино':tab==='colors'?'Облачения':'Службы';}
+function statsPeriodText(){return (statsMonth?monthNames[statsMonth-1]+' ':'')+statsYear+(statsMonth?'':' год');}
+function statsFmt(value,digits=0){const n=Number(value);if(!Number.isFinite(n))return '—';return n.toLocaleString('ru-RU',{minimumFractionDigits:digits,maximumFractionDigits:digits});}
+function statsFmtAvg(value){const n=Number(value);if(!Number.isFinite(n))return '—';return n.toLocaleString('ru-RU',{maximumFractionDigits:2});}
+function statsRu(n,one,few,many){const v=Math.abs(Number(n)||0),n10=v%10,n100=v%100;if(n10===1&&n100!==11)return one;if(n10>=2&&n10<=4&&(n100<10||n100>=20))return few;return many;}
+function statsDataModeLabel(mode=statsDataMode){return mode==='all'?'все неотменённые':'подтверждённые';}
+function statsReportEntries(mode=statsDataMode,periodOnly=true){
+  let rows=statsServiceEntries(data.entries.filter(e=>String(e.date||'').startsWith(statsYear+'-'))).filter(statsInScope);
+  if(mode!=='all')rows=rows.filter(e=>e.status==='confirmed');
+  if(periodOnly&&statsMonth)rows=rows.filter(e=>statsMonthOf(e)===statsMonth);
+  return rows;
+}
+function statsServiceTypeGroups(entries,limit=4){
+  const counts=new Map();
+  for(const e of entries){const label=typeLabel(normalizeServiceType(e.service_type))||'Не указан';counts.set(label,(counts.get(label)||0)+1);}
+  const sorted=[...counts.entries()].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'ru'));
+  const groups=sorted.slice(0,limit).map(([label,count])=>({label,count}));
+  const rest=sorted.slice(limit);
+  const restCount=rest.reduce((sum,x)=>sum+x[1],0);
+  if(restCount)groups.push({label:'Другие',count:restCount});
+  return {groups,total:entries.length,restNames:rest.map(x=>x[0]),restDetail:rest,restCount};
+}
+function statsTopChurches(entries,limit=8){
+  const map=new Map();
+  for(const e of entries){
+    const c=e.church_id?church(e.church_id):null;
+    const key=c?c.id:'__none__',name=c?c.name:'Без назначения';
+    if(!map.has(key))map.set(key,{key,name,services:0});
+    map.get(key).services++;
+  }
+  return [...map.values()].sort((a,b)=>b.services-a.services||a.name.localeCompare(b.name,'ru')).slice(0,limit);
+}
+function statsWineGroups(entries,by=statsWineView){
+  const map=new Map();
+  for(const e of entries){
+    const c=e.church_id?church(e.church_id):null;
+    let key,name;
+    if(by==='district'){name=c?(c.district||'Без благочиния'):'Без назначения';key=name;}
+    else{key=c?c.id:'__none__';name=c?c.name:'Без назначения';}
+    if(!map.has(key))map.set(key,{key,name,services:0,bottles:0});
+    const row=map.get(key);row.services++;row.bottles+=Number(e.wine)||0;
+  }
+  const rows=[...map.values()];
+  if(statsWineSort==='name-asc')rows.sort((a,b)=>a.name.localeCompare(b.name,'ru'));
+  else rows.sort((a,b)=>b.bottles-a.bottles||b.services-a.services||a.name.localeCompare(b.name,'ru'));
+  return rows;
+}
+const STATS_COLOR_SWATCH={'Б':'#F6F2E8','БЗ':'#D6B158','Г':'#5381C5','З':'#3E8E55','К':'#B53A42','С':'#2D4E8E','Ф':'#7C4C9D','Ч':'#20252D'};
+function statsColorSwatch(code){return STATS_COLOR_SWATCH[String(code||'').trim().toUpperCase()]||'#A9B9CC';}
+function statsColorReport(entries){
+  const catalog=colorCatalogAllRows(),byCode=new Map(),byName=new Map();
+  for(const c of catalog){const code=String(c.code||'').trim(),name=String(c.name||'').trim();if(code)byCode.set(code.toLowerCase(),c);if(name)byName.set(name.toLowerCase(),c);}
+  const counts=new Map();let colored=0,without=0;
+  for(const e of entries){
+    const raw=String(e.color||'').trim();if(!raw){without++;continue;}colored++;
+    const match=byCode.get(raw.toLowerCase())||byName.get(raw.toLowerCase());
+    const key=match?'cat:'+String(match.code).toLowerCase():'raw:'+raw.toLowerCase();
+    if(!counts.has(key))counts.set(key,{count:0,raw});
+    counts.get(key).count++;
+  }
+  const rows=[];
+  for(const c of catalog){const code=String(c.code||'').trim();if(!code)continue;const key='cat:'+code.toLowerCase();rows.push({key,code,name:String(c.name||code),count:counts.get(key)?.count||0,catalog:true,swatch:statsColorSwatch(code)});}
+  for(const [key,info] of counts){if(!key.startsWith('raw:'))continue;rows.push({key,code:info.raw,name:'Вне справочника',count:info.count,catalog:false,swatch:'#A9B9CC'});}
+  if(statsColorSort==='name-asc')rows.sort((a,b)=>(a.code+' '+a.name).localeCompare(b.code+' '+b.name,'ru'));
+  else rows.sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name,'ru'));
+  return {rows,total:entries.length,colored,without,usedColors:rows.filter(r=>r.count>0).length,coverage:entries.length?Math.round(colored/entries.length*100):0};
+}
 function statsChurchesForFilter(){
   return data.churches.filter(c=>{
     if(statsChurch!=='all'&&c.id!==statsChurch)return false;
@@ -1231,12 +1303,7 @@ function statsCountsByMonth(entries){
 function statsPageData(){
   const yearEntries=statsYearEntries();
   const allServices=statsServiceEntries(yearEntries),allEvents=statsEventEntries(yearEntries);
-  const inScope=e=>{
-    if(statsChurch!=='all')return e.church_id===statsChurch;
-    if(statsDistrict!=='all'){const c=church(e.church_id);return !!(c&&(c.district||'Без благочиния')===statsDistrict);}
-    return true;
-  };
-  const scoped=allServices.filter(inScope),scopedEvents=allEvents.filter(inScope);
+  const scoped=allServices.filter(statsInScope),scopedEvents=allEvents.filter(statsInScope);
   const inPeriod=e=>!statsMonth||statsMonthOf(e)===statsMonth;
   const period=scoped.filter(inPeriod),periodEvents=scopedEvents.filter(inPeriod);
   const quotaChurches=statsChurchesForFilter();
@@ -1282,18 +1349,87 @@ function statsRowHtml(row){
   const confirmed=row.entries.filter(e=>e.status==='confirmed').length;
   return '<tr class="'+(row.kind==='all'||row.kind==='total'?'stats-total':row.kind==='unassigned'?'stats-unassigned':row.kind==='district'?'stats-group':row.kind==='church-child'?'stats-child':'')+'"><td class="stats-label">'+esc(row.label)+'</td>'+cells+'<td class="stats-num" title="Все неотменённые службы за год, включая черновики">'+row.entries.length+'</td><td class="stats-num" title="Только подтверждённые; по ним считается процент квоты">'+confirmed+'</td><td class="stats-num">'+esc(quota.label)+'</td><td class="stats-num" title="Подтверждённые службы / годовая квота">'+esc(statsPct(confirmed,row.churches))+'</td></tr>';
 }
-function statsPage(){
-  const d=statsPageData();
-  const years=[...new Set([...data.entries.map(e=>Number(e.date.slice(0,4))),statsYear])].filter(Boolean).sort((a,b)=>b-a);
-  const districts=[...new Set(data.churches.map(c=>c.district||'Без благочиния'))].sort();
-  const churchOptions=data.churches.filter(c=>statsDistrict==='all'||(c.district||'Без благочиния')===statsDistrict);
+function statsKpiCard(label,value,sub,cls=''){
+  return '<div class="stats-kpi-card '+(cls||'')+'"><small>'+esc(label)+'</small><b>'+esc(value)+'</b><span>'+esc(sub)+'</span></div>';
+}
+function statsTabsBar(){
+  const tabs=[['services','Службы'],['wine','Вино'],['colors','Облачения']];
+  return '<div class="stats-tabs" role="tablist" aria-label="Разделы статистики">'+tabs.map(([id,label])=>'<button type="button" class="stats-tab'+(statsTab===id?' active':'')+'" data-stats-tab="'+id+'" role="tab" aria-selected="'+(statsTab===id?'true':'false')+'">'+label+'</button>').join('')+'</div>';
+}
+function statsFilterPanel(years,districts,churchOptions){
+  const yearSel='<label>Год<select id="stats-year">'+years.map(y=>option(y,y,statsYear)).join('')+'</select></label>';
+  const monthSel='<label>Месяц<select id="stats-month">'+option(0,'Весь год',statsMonth)+monthNames.map((n,i)=>option(i+1,n,statsMonth)).join('')+'</select></label>';
+  const dataSel='<label>Данные<select id="stats-data-mode">'+option('confirmed','Подтверждённые',statsDataMode)+option('all','Все неотменённые',statsDataMode)+'</select></label>';
+  const districtSel='<label>Благочиние<select id="stats-district">'+option('all','Все благочиния',statsDistrict)+districts.map(x=>option(x,x,statsDistrict)).join('')+'</select></label>';
+  const churchSel='<label>Храм<select id="stats-church">'+option('all','Все храмы',statsChurch)+churchOptions.map(c=>option(c.id,c.name,statsChurch)).join('')+'</select></label>';
+  const reset='<button type="button" class="secondary stats-reset" data-action="stats-reset" title="Сбросить все фильтры статистики и вернуть год выбранного графика">Сбросить фильтры</button>';
+  if(statsTab==='services'){
+    const viewSel='<label>Разрез<select id="stats-view">'+option('all','Всего',statsView)+option('district','Благочиния',statsView)+option('district-church','Благочиния → храмы',statsView)+option('church','Храм',statsView)+'</select></label>';
+    const sortSel='<label>Сортировка<select id="stats-sort">'+option('name-asc','Название А–Я',statsSort)+option('name-desc','Название Я–А',statsSort)+option('quota-desc','Квота: больше → меньше',statsSort)+option('quota-asc','Квота: меньше → больше',statsSort)+'</select></label>';
+    return '<section class="panel pad stats-filters stats-filters-services"><div class="stats-filter-grid">'+yearSel+monthSel+viewSel+districtSel+churchSel+sortSel+reset+'</div><p class="muted quota-note">Квота и процент считаются только по подтверждённым службам; черновики и «На выбор» в квоту не входят. В месяцах и колонке «Год» показаны все неотменённые службы. Диаграмма по месяцам — за год, структура и топ — за выбранный период. С 1 января счётчик начинается заново.</p></section>';
+  }
+  if(statsTab==='wine'){
+    const viewSel='<label>Разрез<select id="stats-wine-view">'+option('church','Храмы',statsWineView)+option('district','Благочиния',statsWineView)+'</select></label>';
+    const sortSel='<label>Сортировка<select id="stats-wine-sort">'+option('bottles-desc','По бутылкам ↓',statsWineSort)+option('name-asc','По названию А–Я',statsWineSort)+'</select></label>';
+    return '<section class="panel pad stats-filters stats-filters-wine"><div class="stats-filter-grid">'+yearSel+monthSel+dataSel+viewSel+districtSel+churchSel+sortSel+reset+'</div><p class="muted quota-note">Учитываются '+esc(statsDataModeLabel())+': события и отменённые записи не входят. Вино — сумма поля «Вино, бутылок».'+(statsMonth?' Месячная динамика — за год, выбранный месяц выделен.':'')+'</p></section>';
+  }
+  const sortSel='<label>Сортировка<select id="stats-color-sort">'+option('count-desc','По частоте ↓',statsColorSort)+option('name-asc','По названию А–Я',statsColorSort)+'</select></label>';
+  return '<section class="panel pad stats-filters stats-filters-colors"><div class="stats-filter-grid">'+yearSel+monthSel+dataSel+districtSel+churchSel+sortSel+reset+'</div><p class="muted quota-note">Учитываются '+esc(statsDataModeLabel())+': события и отменённые записи не входят. Одна служба — один цвет. Пустое поле попадает в «Без цвета», значения вне справочника — в «Вне справочника».</p></section>';
+}
+function statsServiceKpiCards(d,quota){
+  const hasMonth=!!statsMonth,yc=d.scoped.length,pc=d.period.length;
+  const cy=d.scoped.filter(e=>e.status==='confirmed').length,cp=d.period.filter(e=>e.status==='confirmed').length;
+  const uy=d.scoped.filter(e=>!e.church_id).length,up=d.period.filter(e=>!e.church_id).length;
+  const ey=d.scopedEvents.length,ep=d.periodEvents.length;
+  const cards=[
+    statsKpiCard(hasMonth?'Служб за период':'Служб за год',statsFmt(hasMonth?pc:yc),hasMonth?'за год: '+statsFmt(yc):'без мероприятий'),
+    statsKpiCard('Подтверждено',statsFmt(hasMonth?cp:cy),hasMonth?'за год: '+statsFmt(cy):(yc?Math.round(cy/yc*100)+'% служб':'0% служб')),
+    statsKpiCard('Без назначения',statsFmt(hasMonth?up:uy),hasMonth?'за год: '+statsFmt(uy):'служб без храма'),
+    statsKpiCard('Храмов',statsFmt(d.quotaChurches.length),'в отчёте'),
+    statsKpiCard('Мероприятий',statsFmt(hasMonth?ep:ey),hasMonth?'за год: '+statsFmt(ey):'не входят в службы'),
+    statsKpiCard('Годовая квота',quota.label,'сумма по '+statsFmt(d.quotaChurches.length)+' храмам','quota')
+  ];
+  return '<div class="stats-kpi-cards">'+cards.join('')+'</div>';
+}
+function statsServiceMonthChart(d){
+  const months=Array.from({length:12},()=>({confirmed:0,planned:0,total:0}));
+  for(const e of d.scoped){const i=statsMonthOf(e)-1;if(i<0||i>11)continue;if(e.status==='confirmed')months[i].confirmed++;else months[i].planned++;months[i].total++;}
+  const max=Math.max(1,...months.map(m=>m.total));
+  const plannedTotal=months.reduce((sum,m)=>sum+m.planned,0);
+  const cols=months.map((m,i)=>{
+    const stackH=Math.round(m.total/max*100);
+    const plannedH=m.total?Math.round(m.planned/m.total*100):0;
+    const confirmedH=m.total?Math.max(0,100-plannedH):0;
+    return '<div class="stats-month-col'+(statsMonth===i+1?' selected':'')+'" title="'+esc(monthNames[i]+' '+statsYear+': '+statsFmt(m.total)+' '+statsRu(m.total,'служба','службы','служб')+'; подтверждено '+statsFmt(m.confirmed)+'; в плане '+statsFmt(m.planned))+'">'+
+      '<span class="stats-month-value">'+statsFmt(m.total)+'</span>'+
+      '<div class="stats-month-track"><div class="stats-month-stack" style="height:'+stackH+'%"><div class="planned" style="height:'+plannedH+'%"></div><div class="confirmed" style="height:'+confirmedH+'%"></div></div></div>'+
+      '<span class="stats-month-label">'+esc(monthNames[i].slice(0,3))+'</span></div>';
+  }).join('');
+  return '<section class="panel stats-report-panel"><div class="stats-report-head"><div><h2>Службы по месяцам</h2><p>Все неотменённые службы за '+statsYear+' год'+(statsMonth?'; выбранный месяц выделен':'')+'</p></div><span class="pill">'+statsFmt(d.scoped.length)+' '+statsRu(d.scoped.length,'служба','службы','служб')+' · '+statsFmt(plannedTotal)+' в плане</span></div>'+
+    '<div class="stats-report-body"><div class="stats-legend"><span><i class="stats-dot confirmed"></i>Подтверждено</span><span><i class="stats-dot planned"></i>Черновики / «На выбор»</span></div><div class="stats-month-chart">'+cols+'</div></div></section>';
+}
+function statsServiceTypePanel(d){
+  const {groups,total,restDetail,restCount}=statsServiceTypeGroups(d.period,4);
+  const palette=['#2F6FED','#7FA8E8','#49A7A1','#D2A64A','#C3D0E1'];
+  let acc=0;const stops=groups.map((g,i)=>{const from=acc;const to=from+(total?g.count/total*360:0);acc=to;return palette[i]+' '+from+'deg '+to+'deg';}).join(',');
+  const legend=groups.map((g,i)=>'<div class="stats-donut-row"><span class="sw" style="background:'+palette[i]+'"></span><span>'+esc(g.label)+'</span><b>'+statsFmt(g.count)+'</b></div>').join('');
+  let note='';
+  if(restCount){
+    const unknown=restDetail.find(([label])=>label==='Не указан');
+    note='<p class="stats-donut-note">В «Другие» — '+statsFmt(restCount)+' '+statsRu(restCount,'служба','службы','служб')+(unknown?' (включая «Не указан» — '+statsFmt(unknown[1])+')':'')+'.</p>';
+  }
+  return '<section class="panel stats-report-panel"><div class="stats-report-head"><div><h2>Структура по типам</h2><p>'+esc(statsPeriodText())+' · '+statsFmt(total)+' '+statsRu(total,'служба','службы','служб')+'</p></div></div>'+
+    '<div class="stats-report-body"><div class="stats-donut-wrap"><div class="stats-donut"'+(groups.length?' style="background:conic-gradient('+stops+')"':'')+'><div class="stats-donut-center"><b>'+statsFmt(total)+'</b><small>'+statsRu(total,'служба','службы','служб')+'</small></div></div><div class="stats-donut-legend">'+(legend||'<span class="muted">Нет служб за период.</span>')+'</div></div>'+note+'</div></section>';
+}
+function statsTopChurchesPanel(d){
+  const top=statsTopChurches(d.period,8),max=top.length?top[0].services:1;
+  const rows=top.map((row,i)=>'<div class="stats-top-row"><span class="stats-top-rank">'+(i+1)+'</span><span class="stats-top-name">'+esc(row.name)+'</span><div class="stats-top-bar"><i style="width:'+(max?Math.round(row.services/max*100):0)+'%"></i></div><span class="stats-top-count">'+statsFmt(row.services)+'</span></div>').join('');
+  return '<section class="panel stats-report-panel"><div class="stats-report-head"><div><h2>Топ храмов по службам</h2><p>Все неотменённые службы за '+esc(statsPeriodText())+'; без мероприятий</p></div>'+(top.length?'<a class="stats-link" href="#stats-detail">Все — в таблице ниже</a>':'')+'</div>'+
+    '<div class="stats-report-body" style="padding-top:0">'+(top.length?'<div class="stats-top-list">'+rows+'</div>':'<p class="muted">Нет служб за выбранный период.</p>')+'</div></section>';
+}
+function statsServiceTable(d){
   const viewLabel=statsView==='all'?'Всего':statsView==='district'?'Благочиния':statsView==='district-church'?'Благочиния → храмы':'Храм';
   const monthColumns=statsMonth?[statsMonth]:Array.from({length:12},(_,i)=>i+1);
-  const periodCount=d.period.length,yearCount=d.scoped.length;
-  const confirmed=d.period.filter(e=>e.status==='confirmed').length;
-  const unassigned=d.period.filter(e=>!e.church_id).length;
-  const quota=statsQuotaSummary(d.quotaChurches);
-  const groupCount=new Set(d.quotaChurches.map(c=>c.district||'Без благочиния')).size;
   const extraRows=[];
   if(statsView==='district-church'){
     if(statsDistrict==='all'&&statsChurch==='all')extraRows.push({label:'Без назначения',entries:d.scoped.filter(e=>!e.church_id),churches:[],kind:'unassigned'});
@@ -1303,25 +1439,134 @@ function statsPage(){
     if(statsDistrict==='all'&&statsChurch==='all')extraRows.push({label:'Без назначения',entries:d.scoped.filter(e=>!e.church_id),churches:[],kind:'unassigned'});
   }
   const rowsHtml=[...d.rows,...extraRows].map(statsRowHtml).join('');
-  return header('АНАЛИТИКА','Статистика','Службы за год и месяц: всего, по благочиниям и храмам.',button('print-stats','Печать статистики'))+
-    '<section class="panel pad stats-filters"><div class="stats-filter-grid">'+
-    '<label>Год<select id="stats-year">'+years.map(y=>option(y,y,statsYear)).join('')+'</select></label>'+
-    '<label>Месяц<select id="stats-month">'+option(0,'Весь год',statsMonth)+monthNames.map((n,i)=>option(i+1,n,statsMonth)).join('')+'</select></label>'+
-    '<label>Разрез<select id="stats-view">'+option('all','Всего',statsView)+option('district','Благочиния',statsView)+option('district-church','Благочиния → храмы',statsView)+option('church','Храм',statsView)+'</select></label>'+
-    '<label>Благочиние<select id="stats-district">'+option('all','Все благочиния',statsDistrict)+districts.map(x=>option(x,x,statsDistrict)).join('')+'</select></label>'+
-    '<label>Храм<select id="stats-church">'+option('all','Все храмы',statsChurch)+churchOptions.map(c=>option(c.id,c.name,statsChurch)).join('')+'</select></label>'+
-    '<label>Сортировка<select id="stats-sort">'+option('name-asc','Название А–Я',statsSort)+option('name-desc','Название Я–А',statsSort)+option('quota-desc','Квота: больше → меньше',statsSort)+option('quota-asc','Квота: меньше → больше',statsSort)+'</select></label>'+
-    '<button type="button" class="secondary stats-reset" data-action="stats-reset" title="Сбросить месяц, разрез, благочиние, храм и сортировку и вернуть год выбранного графика">Сбросить фильтры</button>'+
-    '</div><p class="muted quota-note">Квота и процент считаются только по подтверждённым службам; черновики и «На выбор» в квоту не входят. В месяцах и колонке «Год» показаны все неотменённые службы. С 1 января счётчик начинается заново, лимит храма сохраняется.</p></section>'+
-    '<div class="stats-kpis">'+
-      kpiChip('Служб за период',periodCount)+
-      kpiChip('За год',yearCount)+kpiChip('Подтверждено',confirmed,'ok')+kpiChip('Без назначения',unassigned,'warn')+
-      kpiChip('Мероприятий',d.periodEvents.length)+kpiChip('Годовая квота',quota.label)+kpiChip('Храмов',d.quotaChurches.length)+kpiChip('Благочиний',groupCount)+
-    '</div>'+
-    '<section class="panel stats-panel"><div class="stats-table-head"><div><h2>'+esc(viewLabel)+'</h2><p class="muted">'+esc(monthNames[statsMonth-1]||'Весь год')+' '+esc(statsYear)+' · службы без отменённых; процент квоты — по подтверждённым'+(statsView==='all'?' · включая без назначения':'')+'</p></div><span class="pill">'+periodCount+' служб за период</span></div>'+
+  return '<section class="panel stats-panel" id="stats-detail"><div class="stats-table-head"><div><h2>'+esc(viewLabel)+'</h2><p class="muted">'+esc(monthNames[statsMonth-1]||'Весь год')+' '+esc(statsYear)+' · службы без отменённых; процент квоты — по подтверждённым'+(statsView==='all'?' · включая без назначения':'')+'</p></div><span class="pill">'+d.period.length+' служб за период</span></div>'+
     '<div class="tablewrap"><table class="stats-table"><thead><tr><th class="stats-label">'+esc(statsView==='all'?'Всего':statsView==='district'?'Благочиние':statsView==='district-church'?'Благочиние / Храм':'Храм')+'</th>'+
-      monthColumns.map(m=>'<th class="stats-num">'+esc(monthNames[m-1].slice(0,3))+'</th>').join('')+'<th class="stats-num">Год</th><th class="stats-num" title="Только подтверждённые службы; используются для квоты">Подтв.</th><th class="stats-num">Квота за год</th><th class="stats-num">%</th></tr></thead><tbody>'+
-      rowsHtml+'</tbody></table></div></section>';
+    monthColumns.map(m=>'<th class="stats-num">'+esc(monthNames[m-1].slice(0,3))+'</th>').join('')+'<th class="stats-num">Год</th><th class="stats-num" title="Только подтверждённые службы; используются для квоты">Подтв.</th><th class="stats-num">Квота за год</th><th class="stats-num">%</th></tr></thead><tbody>'+
+    rowsHtml+'</tbody></table></div></section>';
+}
+function statsWineKpiCards(periodEntries,yearEntries){
+  const hasMonth=!!statsMonth;
+  const total=periodEntries.reduce((sum,e)=>sum+(Number(e.wine)||0),0);
+  const totalYear=yearEntries.reduce((sum,e)=>sum+(Number(e.wine)||0),0);
+  const churches=new Set(periodEntries.map(e=>e.church_id).filter(Boolean)).size;
+  const avg=periodEntries.length?total/periodEntries.length:null;
+  const cards=[
+    statsKpiCard(hasMonth?'Служб за период':'Служб за год',statsFmt(periodEntries.length),hasMonth?'за год: '+statsFmt(yearEntries.length):'без мероприятий','wine'),
+    statsKpiCard(hasMonth?'Вино за период':'Вино за год',statsFmt(total)+' бут.',hasMonth?'за год: '+statsFmt(totalYear)+' бут.':'сумма по всем службам','wine'),
+    statsKpiCard('В среднем на службу',avg==null?'—':statsFmtAvg(avg),'бутылки','wine'),
+    statsKpiCard('Храмов в отчёте',statsFmt(churches),'храмов с службами','wine')
+  ];
+  return '<div class="stats-kpi-cards">'+cards.join('')+'</div>';
+}
+function statsWineMonthChart(yearEntries){
+  const months=Array.from({length:12},()=>({bottles:0,services:0}));
+  for(const e of yearEntries){const i=statsMonthOf(e)-1;if(i<0||i>11)continue;months[i].bottles+=Number(e.wine)||0;months[i].services++;}
+  const max=Math.max(1,...months.map(m=>m.bottles));
+  const totalYear=months.reduce((sum,m)=>sum+m.bottles,0);
+  const cols=months.map((m,i)=>'<div class="stats-wine-col'+(statsMonth===i+1?' selected':'')+'">'+
+    '<span class="stats-wine-value">'+statsFmt(m.bottles)+'</span>'+
+    '<div class="stats-wine-track"><div class="stats-wine-fill" style="height:'+(max?Math.round(m.bottles/max*100):0)+'%"></div></div>'+
+    '<span class="stats-wine-month">'+esc(monthNames[i].slice(0,3))+'</span>'+
+    '<span class="stats-wine-services">'+statsFmt(m.services)+' сл.</span></div>').join('');
+  return '<section class="panel stats-report-panel"><div class="stats-report-head"><div><h2>Вино по месяцам</h2><p>Бутылок и служб за '+statsYear+' год'+(statsMonth?'; выбранный месяц выделен':'')+'</p></div><span class="pill">за год: '+statsFmt(totalYear)+' бут. · '+statsFmt(yearEntries.length)+' '+statsRu(yearEntries.length,'служба','службы','служб')+'</span></div>'+
+    '<div class="stats-report-body"><div class="stats-wine-chart">'+cols+'</div></div></section>';
+}
+function statsWineInfoPanel(periodEntries){
+  const rows=[
+    ['Период',statsPeriodText()],
+    ['Данные',statsDataModeLabel()],
+    ['Вино','сумма по полю «Вино, бутылок»'],
+    ['Мероприятия','не учитываются']
+  ];
+  if(statsMonth)rows.push(['Месячная динамика','за '+statsYear+' год, выбранный месяц выделен']);
+  return '<section class="panel stats-report-panel"><div class="stats-report-head"><div><h2>Что учитывается</h2><p>Коротко о цифрах</p></div></div><div class="stats-report-body">'+
+    rows.map(([label,value])=>'<div class="stats-info-row"><span>'+esc(label)+':</span><b>'+esc(value)+'</b></div>').join('')+
+    '<p class="muted stats-report-note">Отчёт пересчитывается при смене года, месяца, данных, благочиния или храма. Кнопка «Печать отчёта» печатает текущий разрез.</p></div></section>';
+}
+function statsWineTopPanel(periodEntries){
+  const all=statsWineGroups(periodEntries,statsWineView);
+  const totalBottles=periodEntries.reduce((sum,e)=>sum+(Number(e.wine)||0),0);
+  const rows=statsWineShowAll?all:all.slice(0,8);
+  const max=all.length?Math.max(...all.map(row=>row.bottles)):1;
+  const groupLabel=statsWineView==='district'?'Благочиние':'Храм';
+  const title=statsWineView==='district'?'Топ благочиний по вину':'Топ храмов по вину';
+  const tableRows=rows.map(row=>{
+    const avg=row.services?row.bottles/row.services:0,share=totalBottles?row.bottles/totalBottles*100:0;
+    return '<tr><td class="churchname">'+esc(row.name)+'</td><td class="num">'+statsFmt(row.services)+'</td><td class="num">'+statsFmt(row.bottles)+'</td><td class="num">'+statsFmtAvg(avg)+'</td><td class="sharecell"><span>'+statsFmt(share,1)+'%</span><div class="stats-sharebar"><i style="width:'+(max?Math.round(row.bottles/max*100):0)+'%"></i></div></td></tr>';
+  }).join('');
+  const more=all.length>8?'<button type="button" class="stats-link" data-action="stats-wine-all">'+(statsWineShowAll?'Свернуть':'Показать все '+all.length+' →')+'</button>':'';
+  return '<section class="panel stats-report-panel"><div class="stats-report-head"><div><h2>'+esc(title)+'</h2><p>'+esc(groupLabel)+' · '+esc(statsPeriodText())+' · '+esc(statsDataModeLabel())+'</p></div>'+more+'</div><div class="stats-report-body flush" style="padding:0 0 2px">'+
+    (rows.length?'<div class="stats-wine-wrap"><table class="stats-report-table"><thead><tr><th>'+esc(groupLabel)+'</th><th class="num">Служб</th><th class="num">Бутылок</th><th class="num">Бут./службу</th><th>Доля</th></tr></thead><tbody>'+tableRows+'</tbody></table></div>':'<p class="muted" style="padding:0 18px 16px">Нет служб за выбранный период.</p>')+'</div></section>';
+}
+function statsWinePanel(){
+  const periodEntries=statsReportEntries(statsDataMode,true),yearEntries=statsReportEntries(statsDataMode,false);
+  return statsWineKpiCards(periodEntries,yearEntries)+'<div class="stats-report-grid">'+statsWineMonthChart(yearEntries)+statsWineInfoPanel(periodEntries)+'</div>'+statsWineTopPanel(periodEntries);
+}
+function statsColorKpiCards(entries,report){
+  const hasMonth=!!statsMonth;
+  const cards=[
+    statsKpiCard(hasMonth?'Служб за период':'Служб за год',statsFmt(entries.length),statsDataModeLabel()),
+    statsKpiCard('С цветом',statsFmt(report.colored),'заполненное поле цвета'),
+    statsKpiCard('Без цвета',statsFmt(report.without),'служб без указания цвета'),
+    statsKpiCard('Использовано цветов',statsFmt(report.usedColors),'из справочника')
+  ];
+  return '<div class="stats-kpi-cards">'+cards.join('')+'</div>';
+}
+function statsColorEmptyPanel(entries,report){
+  const total=entries.length;
+  if(!total){
+    return '<section class="panel stats-report-panel"><div class="stats-report-head"><div><h2>Цвета облачения</h2><p>Сколько служб прошло в каждом цвете за '+esc(statsPeriodText())+'</p></div><span class="pill">0 служб</span></div><div class="stats-report-body"><div class="stats-color-empty"><div class="stats-empty-icon"></div><h3>Нет служб за выбранный период</h3><p>Проверьте год, месяц, данные и фильтры благочиния/храма.</p><div class="actions"><button type="button" class="secondary" data-action="stats-open-schedule">Открыть График</button><button type="button" class="secondary" data-action="stats-open-colors">К справочнику цветов</button></div></div></div></section>';
+  }
+  return '<section class="panel stats-report-panel"><div class="stats-report-head"><div><h2>Цвета облачения</h2><p>Сколько служб прошло в каждом цвете за '+esc(statsPeriodText())+'</p></div><span class="pill">0 служб · 0% с цветом</span></div><div class="stats-report-body"><div class="stats-color-empty"><div class="stats-empty-icon"></div><h3>Цвета пока не указаны</h3>'+
+    '<p>За '+esc(statsPeriodText())+' поле «Цвет облачения» не заполнено ни у одной службы. Всего служб: <b>'+statsFmt(total)+'</b> ('+esc(statsDataModeLabel())+').</p>'+
+    '<p class="muted">Заполните цвет в карточке записи графика — после этого здесь появится рейтинг цветов: Белое, Белозолотое, Красное, Зеленое, Голубое, Фиолетовое, Синее, Черное.</p>'+
+    '<div class="actions"><button type="button" class="secondary" data-action="stats-open-schedule">Открыть График</button><button type="button" class="secondary" data-action="stats-open-colors">К справочнику цветов</button></div>'+
+    '<div class="notice warn"><b>Почему это важно:</b> по цветам облачения сейчас нельзя построить отчёт за выбранный период. Это не ошибка расчёта — в базе отсутствуют значения поля у записей.</div>'+
+    '<span class="stats-empty-note">Использовано цветов: '+statsFmt(report.usedColors)+' из '+statsFmt(report.rows.filter(r=>r.catalog).length)+' справочника.</span></div></div></section>';
+}
+function statsColorListPanel(entries,report){
+  const allRows=report.rows.slice();
+  if(report.without>0)allRows.push({key:'__none__',code:'—',name:'Без цвета',count:report.without,noColor:true,swatch:null});
+  const max=Math.max(1,...allRows.map(r=>r.count));
+  const total=report.total;
+  const rows=allRows.map(row=>{
+    const pct=total?row.count/total*100:0;
+    const style=row.noColor?'background:#F8FBFF':('background:'+row.swatch);
+    return '<div class="stats-color-row'+(row.count===0?' zero':'')+(row.noColor?' nocolor':'')+'"><span class="stats-color-swatch" style="'+style+'"></span><span class="stats-color-name"><b>'+esc(row.code)+'</b>'+esc(row.name)+'</span><div class="stats-color-bar"><i style="width:'+(row.count?Math.round(row.count/max*100):0)+'%"></i></div><span class="stats-color-count">'+statsFmt(row.count)+'</span><span class="stats-color-pct">'+statsFmt(pct,1)+'%</span></div>';
+  }).join('');
+  const coverage=report.coverage;
+  return '<section class="panel stats-report-panel"><div class="stats-report-head"><div><h2>Цвета облачения</h2><p>Сколько служб прошло в каждом цвете за '+esc(statsPeriodText())+'</p></div><span class="pill">'+statsFmt(total)+' '+statsRu(total,'служба','службы','служб')+' · '+coverage+'% с цветом</span></div><div class="stats-report-body">'+
+    '<div class="stats-color-summary"><span>Заполненность:</span><b>'+statsFmt(report.colored)+' из '+statsFmt(total)+' служб</b><span>·</span><span>Цветов использовано:</span><b>'+statsFmt(report.usedColors)+'</b></div>'+
+    '<div class="stats-color-list">'+rows+'</div><p class="muted stats-report-note">Доли — от всех служб выбранного периода. Цвета без использования показаны серой строкой; значения вне справочника — отдельной строкой «Вне справочника».</p></div></section>';
+}
+function statsColorsPanel(){
+  const entries=statsReportEntries(statsDataMode,true);
+  const report=statsColorReport(entries);
+  return statsColorKpiCards(entries,report)+(report.colored?statsColorListPanel(entries,report):statsColorEmptyPanel(entries,report));
+}
+function statsPrintTitle(){return 'Статистика · '+statsTabLabel()+' · '+statsPeriodText()+(statsTab==='services'?'':' · '+statsDataModeLabel());}
+function statsPage(){
+  const years=[...new Set([...data.entries.map(e=>Number(e.date.slice(0,4))),statsYear])].filter(Boolean).sort((a,b)=>b-a);
+  const districts=[...new Set(data.churches.map(c=>c.district||'Без благочиния'))].sort();
+  const churchOptions=data.churches.filter(c=>statsDistrict==='all'||(c.district||'Без благочиния')===statsDistrict);
+  let content='';
+  if(statsTab==='wine'){
+    content=statsWinePanel();
+  }else if(statsTab==='colors'){
+    content=statsColorsPanel();
+  }else{
+    const d=statsPageData(),quota=statsQuotaSummary(d.quotaChurches),groupCount=new Set(d.quotaChurches.map(c=>c.district||'Без благочиния')).size;
+    const chartNote=statsMonth
+      ?'Диаграмма по месяцам — за '+statsYear+' год, выбранный месяц выделен; структура и топ — за '+monthNames[statsMonth-1]+' '+statsYear+'.'
+      :'Диаграмма по месяцам, структура и топ — за '+statsYear+' год.';
+    content=statsServiceKpiCards(d,quota)+
+      '<div class="stats-caption"><b>Сверху — сводка.</b> '+esc(chartNote)+' Благочиний: '+esc(groupCount)+'.</div>'+
+      '<div class="stats-report-grid">'+statsServiceMonthChart(d)+statsServiceTypePanel(d)+'</div>'+
+      statsTopChurchesPanel(d)+statsServiceTable(d);
+  }
+  return header('АНАЛИТИКА','Статистика','Службы, вино и облачения за год и месяц.',button('print-stats','Печать отчёта'))+
+    '<div class="stats-print-head">'+esc(statsPrintTitle())+'</div>'+
+    statsTabsBar()+statsFilterPanel(years,districts,churchOptions)+content;
 }
 function calendarPanel(){
   if(!config.cloud)return '<section class="panel pad calendar-panel"><h2>Календарь / Справочник</h2><p class="muted">Импорт православного календаря доступен в облачной версии кабинета.</p></section>';
@@ -2664,7 +2909,10 @@ async function doAction(action){
 
   if(!can('calendar')&&['calendar-import','calendar-refresh'].includes(action))return;
   if(action==='bless'&&!can('bless'))return;
-  if(action==='stats-reset'){statsYear=year;statsMonth=0;statsView='all';statsDistrict='all';statsChurch='all';statsSort='name-asc';render();return;}
+  if(action==='stats-reset'){statsYear=year;statsMonth=0;statsView='all';statsSort='name-asc';statsDistrict='all';statsChurch='all';statsDataMode='confirmed';statsWineView='church';statsWineSort='bottles-desc';statsColorSort='count-desc';statsWineShowAll=false;render();return;}
+  if(action==='stats-wine-all'){statsWineShowAll=!statsWineShowAll;render();return;}
+  if(action==='stats-open-schedule'){year=statsYear;if(statsMonth)month=statsMonth;page='schedule';render();return;}
+  if(action==='stats-open-colors'){page='catalog';render();return;}
   if(!can('history')&&action==='audit-refresh')return;
   if(!can('settings')&&action==='check-access')return;
   if(action==='reload')return location.reload();
@@ -2721,6 +2969,7 @@ document.addEventListener('click',ev=>{
   const b=ev.target.closest('button');if(!b)return;
   if(b.hasAttribute('data-close'))return modal.close();
   if(b.hasAttribute('data-close-confirm'))return confirmDialog.close();
+  if(b.dataset.statsTab){statsTab=b.dataset.statsTab;render();return;}
   if(b.hasAttribute('data-sidebar-toggle')){sidebarCollapsed=!sidebarCollapsed;try{localStorage.setItem('liturgy-sidebar-collapsed',sidebarCollapsed?'1':'0');}catch{}render();return;}
   if(b.hasAttribute('data-sidebar-backdrop')){sidebarCollapsed=true;render();return;}
   if(b.dataset.openInvalidated){const parts=b.dataset.openInvalidated.split('-'),y=Number(parts[0]),m=Number(parts[1]);if(y>=1900&&m>=1&&m<=12){year=y;month=m;page='schedule';render();}return;}
@@ -2767,12 +3016,16 @@ document.addEventListener('change',ev=>{
   if(ev.target.id==='print-calendar'){printCalendar=ev.target.checked;render();}
   if(ev.target.id==='warningdays-setting'){setWarningDays(ev.target.value);render();}
   if(ev.target.id==='state-filter'){stateFilter=ev.target.value;document.querySelector('#church-list').innerHTML=churchList();}
-  if(ev.target.id==='stats-year'){statsYear=Number(ev.target.value)||year;render();}
-  if(ev.target.id==='stats-month'){statsMonth=Number(ev.target.value)||0;render();}
+  if(ev.target.id==='stats-year'){statsYear=Number(ev.target.value)||year;statsWineShowAll=false;render();}
+  if(ev.target.id==='stats-month'){statsMonth=Number(ev.target.value)||0;statsWineShowAll=false;render();}
   if(ev.target.id==='stats-view'){statsView=ev.target.value;render();}
-  if(ev.target.id==='stats-district'){statsDistrict=ev.target.value;if(statsChurch!=='all'&&!statsChurchesForFilter().some(c=>c.id===statsChurch))statsChurch='all';render();}
-  if(ev.target.id==='stats-church'){statsChurch=ev.target.value;render();}
   if(ev.target.id==='stats-sort'){statsSort=ev.target.value;render();}
+  if(ev.target.id==='stats-data-mode'){statsDataMode=ev.target.value==='all'?'all':'confirmed';statsWineShowAll=false;render();}
+  if(ev.target.id==='stats-wine-view'){statsWineView=ev.target.value==='district'?'district':'church';statsWineShowAll=false;render();}
+  if(ev.target.id==='stats-wine-sort'){statsWineSort=ev.target.value;render();}
+  if(ev.target.id==='stats-color-sort'){statsColorSort=ev.target.value;render();}
+  if(ev.target.id==='stats-district'){statsDistrict=ev.target.value;statsWineShowAll=false;if(statsChurch!=='all'&&!statsChurchesForFilter().some(c=>c.id===statsChurch))statsChurch='all';render();}
+  if(ev.target.id==='stats-church'){statsChurch=ev.target.value;statsWineShowAll=false;render();}
   if(ev.target.id==='audit-section'){auditSection=ev.target.value;document.querySelector('#audit-list').innerHTML=auditList();}
   if(ev.target.id==='audit-user'){auditUser=ev.target.value;document.querySelector('#audit-list').innerHTML=auditList();}
   if(ev.target.matches?.('[data-service-type]')){setInlineServiceType(ev.target.dataset.serviceType,ev.target.value).catch(error);return;}

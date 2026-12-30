@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Статистика — макет диаграмм по службам</title>
+<link rel="stylesheet" href="../../style.css">
+<style>
+  body{margin:0}
+  .mock-badge{display:inline-flex;align-items:center;gap:6px;border:1px dashed #B8CCE8;border-radius:999px;padding:7px 11px;font-size:11.5px;font-weight:650;color:#53708F;background:#F8FBFF;white-space:nowrap}
+  .mock-badge::before{content:'';width:6px;height:6px;border-radius:50%;background:#C9A24A}
+  .report-switch{display:inline-flex;gap:4px;padding:4px;border:1px solid #C9DBF2;border-radius:13px;background:#EDF5FF;margin:0 0 14px}
+  .report-tab{display:inline-flex;align-items:center;gap:7px;border:1px solid transparent;border-radius:10px;background:transparent;color:#315B8D;padding:9px 14px;font-size:13px;font-weight:650;text-decoration:none}
+  .report-tab:hover{background:#F7FAFF}
+  .report-tab.active{background:#fff;border-color:#C9DBF2;color:#12345F;box-shadow:0 4px 12px #173B7214}
+  .report-tab .new-dot{width:6px;height:6px;border-radius:50%;background:#2F9D65}
+  .report-filters{margin-bottom:14px}
+  .report-filters .stats-filter-grid{grid-template-columns:repeat(auto-fit,minmax(128px,1fr))}
+  .report-filters .report-note{margin:10px 0 0;font-size:12px}
+  .report-metrics{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin:0 0 14px}
+  .report-metric{background:#fff;border:1px solid var(--line);border-top:3px solid #2F6FED;border-radius:14px;padding:12px 14px;box-shadow:0 6px 18px #173B7210;min-width:0}
+  .report-metric.svc-accent{border-top-color:#2F6FED}
+  .report-metric small{display:block;font-size:11px;color:#5C728D;line-height:1.25}
+  .report-metric strong{display:block;font-family:Georgia,serif;font-size:28px;font-weight:500;line-height:1.1;color:#0A1E3A;margin:4px 0 1px;white-space:nowrap}
+  .report-metric strong span{font-family:Inter,"Segoe UI",Arial,sans-serif;font-size:12px;font-weight:650}
+  .report-metric .metric-sub{display:block;font-size:10.5px;color:#6B7E97;line-height:1.25}
+  .report-two{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(430px,.75fr);gap:14px}
+  .report-panel{padding:0;margin-bottom:14px}
+  .report-panel .rphead{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;padding:16px 18px 12px}
+  .report-panel .rphead h2{margin:0 0 3px;font-size:19px}
+  .report-panel .rphead p{margin:0;font-size:12px}
+  .report-panel .rpbody{padding:0 18px 16px}
+  .svc-chart{display:flex;align-items:flex-end;gap:9px;height:225px;padding:11px 4px 0;border-top:1px solid #E6EFFB;margin-top:4px}
+  .svc-bar{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;flex:1;min-width:0;height:100%;gap:7px}
+  .svc-value{font-size:11px;font-weight:750;color:#234D86;font-variant-numeric:tabular-nums;line-height:1}
+  .svc-track{display:flex;align-items:flex-end;height:158px;width:100%;max-width:36px;border-bottom:1px solid #D6E3F4}
+  .svc-fill{width:100%;border-radius:7px 7px 2px 2px;background:linear-gradient(180deg,#5B96ED 0%,#2F6FED 100%);box-shadow:0 3px 9px #2F6FED20}
+  .svc-month{font-size:11px;color:#60758E;line-height:1.1}
+  .svc-legend{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:0 0 8px;font-size:11.5px;color:#617892}
+  .dot{width:9px;height:9px;border-radius:3px;display:inline-block;margin-right:4px;vertical-align:-1px}
+  .dot.confirmed{background:#2F6FED}.dot.planned{background:#F0B35A}
+  .donut-wrap{display:flex;align-items:center;gap:18px;padding:18px 0 4px}
+  .donut{--segments:conic-gradient(#2F6FED 0 289deg,#7FA8E8 289deg 326deg,#49A7A1 326deg 338deg,#D2A64A 338deg 345deg,#C3D0E1 345deg 360deg);width:168px;height:168px;border-radius:50%;background:var(--segments);position:relative;flex:0 0 auto;box-shadow:0 8px 24px #173B7214}
+  .donut::after{content:'';position:absolute;inset:27px;border-radius:50%;background:#fff}
+  .donut-center{position:absolute;inset:0;display:grid;place-items:center;z-index:1;text-align:center}
+  .donut-center strong{display:block;font-family:Georgia,serif;font-size:31px;font-weight:500;color:#0A1E3A;line-height:1}
+  .donut-center small{display:block;color:#6B7E97;font-size:11px;margin-top:2px}
+  .donut-legend{display:grid;gap:8px;min-width:0;font-size:12px}
+  .donut-row{display:grid;grid-template-columns:11px minmax(80px,1fr) auto;gap:7px;align-items:center;color:#35516E}
+  .donut-row .sw{width:9px;height:9px;border-radius:3px}
+  .donut-row b{font-weight:650;color:#1E3A5F}
+  .donut-note{font-size:11px;color:#71869D;margin:10px 0 0;line-height:1.35}
+  .top-list{display:grid;gap:1px;border-top:1px solid #E6EFFB}
+  .top-row{display:grid;grid-template-columns:26px minmax(250px,1.3fr) minmax(150px,1.5fr) 52px;gap:11px;align-items:center;padding:9px 0;border-bottom:1px solid #EDF3FB}
+  .top-row:last-child{border-bottom:0}
+  .top-rank{font-size:11px;color:#8CA0B7;text-align:right;font-variant-numeric:tabular-nums}
+  .top-name{font-size:12.5px;color:#1F3955;line-height:1.25;font-weight:600}
+  .top-bar{height:13px;border-radius:999px;background:#EEF5FE;overflow:hidden}
+  .top-bar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#8FB5ED,#2F6FED)}
+  .top-count{text-align:right;font-size:13px;font-weight:750;color:#173B63;font-variant-numeric:tabular-nums}
+  .report-link{font-size:12px;color:#2F6FED;white-space:nowrap;text-decoration:none}
+  .detail-bridge{display:flex;align-items:center;justify-content:space-between;gap:16px;border:1px solid #D5E3F4;border-radius:14px;background:#F8FBFF;padding:13px 16px;margin:0 0 14px;color:#506B88;font-size:12px}
+  .detail-bridge b{color:#1E416D;font-size:13px}
+  .detail-bridge span{display:block;font-size:11.5px;color:#71869D;margin-top:2px}
+  .mock-foot{display:flex;justify-content:space-between;gap:14px;align-items:center;color:#71869D;font-size:11px;padding:4px 2px 0}
+  .mock-foot b{color:#526C89}
+  .pagehead .mock-badge{align-self:center}
+  .kpi-caption{font-size:11.5px;color:#6A7F98;margin:0 0 13px}
+  .kpi-caption b{color:#405E7F}
+  @media (max-width:1250px){.report-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}.report-two{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="layout page-stats">
+  <aside>
+    <div class="brand">
+      <button type="button" class="brandmark" aria-label="Герб"><img src="../../assets/gerb-256.webp" alt="Герб Запорожской епархии"></button>
+      <button type="button" class="brandtext"><strong>Богослужения</strong><small>Запорожская епархия</small></button>
+    </div>
+    <div class="navlabel">РАБОЧЕЕ ПРОСТРАНСТВО</div>
+    <nav>
+      <button type="button" class="navitem"><span>▦</span>График</button>
+      <button type="button" class="navitem active"><span>▥</span>Статистика</button>
+      <button type="button" class="navitem"><span>⌂</span>Храмы</button>
+      <button type="button" class="navitem"><span>◇</span>Правила</button>
+      <button type="button" class="navitem"><span>☰</span>Справочник</button>
+      <button type="button" class="navitem"><span>▤</span>Печать / PDF</button>
+    </nav>
+    <div class="sidefoot"><i></i> Облачный кабинет<span class="sideuser">alexprokh@ukr.net</span><small>Запорожская епархия</small></div>
+  </aside>
+  <main>
+    <div class="topbar"><span>Запорожская епархия</span><span class="topbar-right"><span class="userpill">alexprokh@ukr.net</span><span class="pill">Supabase</span></span></div>
+    <div class="pagehead">
+      <div><div class="eyebrow">АНАЛИТИКА</div><h1>Статистика</h1><p>Службы, вино и облачения за год и месяц.</p></div>
+      <div class="actions"><span class="mock-badge">Макет · данные 2026</span><button type="button" class="secondary">Печать отчёта</button></div>
+    </div>
+
+    <div class="report-switch" role="tablist" aria-label="Отчёты статистики">
+      <a class="report-tab active" href="statistics-services.html">Службы</a>
+      <a class="report-tab" href="statistics-wine-colors.html?tab=wine">Вино <span class="new-dot"></span></a>
+      <a class="report-tab" href="statistics-wine-colors.html?tab=colors">Облачения <span class="new-dot"></span></a>
+    </div>
+
+    <section class="panel pad report-filters">
+      <div class="stats-filter-grid">
+        <label>Год<select><option>2026</option></select></label>
+        <label>Месяц<select><option>Весь год</option></select></label>
+        <label>Разрез<select><option>Храмы</option></select></label>
+        <label>Благочиние<select><option>Все благочиния</option></select></label>
+        <label>Храм<select><option>Все храмы</option></select></label>
+        <label>Сортировка<select><option>Название А–Я</option></select></label>
+        <button type="button" class="secondary stats-reset">Сбросить фильтры</button>
+      </div>
+      <p class="muted report-note">Диаграммы используют те же фильтры, что и таблица. Службы — без мероприятий; отменённые записи не входят. Все 193 службы 2026 года подтверждены.</p>
+    </section>
+
+    <div class="report-metrics">
+      <div class="report-metric"><small>Служб за год</small><strong>193</strong><span class="metric-sub">без мероприятий</span></div>
+      <div class="report-metric"><small>Подтверждено</small><strong>193</strong><span class="metric-sub">100% служб</span></div>
+      <div class="report-metric"><small>Без назначения</small><strong>0</strong><span class="metric-sub">служб без храма</span></div>
+      <div class="report-metric"><small>Храмов</small><strong>74</strong><span class="metric-sub">в отчёте</span></div>
+      <div class="report-metric"><small>Мероприятий</small><strong>5</strong><span class="metric-sub">не входят в службы</span></div>
+      <div class="report-metric"><small>Годовая квота</small><strong>231</strong><span class="metric-sub">сумма по 74 храмам</span></div>
+    </div>
+    <div class="kpi-caption"><b>Сверху — сводка.</b> Ниже — динамика по месяцам и структура по типам; таблица детализации остаётся под диаграммами.</div>
+
+    <div class="report-two">
+      <section class="panel report-panel">
+        <div class="rphead"><div><h2>Службы по месяцам</h2><p>Все неотменённые службы; подтверждённые — синим</p></div><span class="pill">193 службы · 0 в плане</span></div>
+        <div class="rpbody">
+          <div class="svc-legend"><span><i class="dot confirmed"></i>Подтверждено</span><span><i class="dot planned"></i>Черновики / «На выбор»</span></div>
+          <div class="svc-chart">
+            <div class="svc-bar"><span class="svc-value">19</span><div class="svc-track"><div class="svc-fill" style="height:90%"></div></div><span class="svc-month">Янв</span></div>
+            <div class="svc-bar"><span class="svc-value">15</span><div class="svc-track"><div class="svc-fill" style="height:71%"></div></div><span class="svc-month">Фев</span></div>
+            <div class="svc-bar"><span class="svc-value">14</span><div class="svc-track"><div class="svc-fill" style="height:67%"></div></div><span class="svc-month">Мар</span></div>
+            <div class="svc-bar"><span class="svc-value">21</span><div class="svc-track"><div class="svc-fill" style="height:100%"></div></div><span class="svc-month">Апр</span></div>
+            <div class="svc-bar"><span class="svc-value">17</span><div class="svc-track"><div class="svc-fill" style="height:81%"></div></div><span class="svc-month">Май</span></div>
+            <div class="svc-bar"><span class="svc-value">15</span><div class="svc-track"><div class="svc-fill" style="height:71%"></div></div><span class="svc-month">Июн</span></div>
+            <div class="svc-bar"><span class="svc-value">15</span><div class="svc-track"><div class="svc-fill" style="height:71%"></div></div><span class="svc-month">Июл</span></div>
+            <div class="svc-bar"><span class="svc-value">15</span><div class="svc-track"><div class="svc-fill" style="height:71%"></div></div><span class="svc-month">Авг</span></div>
+            <div class="svc-bar"><span class="svc-value">17</span><div class="svc-track"><div class="svc-fill" style="height:81%"></div></div><span class="svc-month">Сен</span></div>
+            <div class="svc-bar"><span class="svc-value">15</span><div class="svc-track"><div class="svc-fill" style="height:71%"></div></div><span class="svc-month">Окт</span></div>
+            <div class="svc-bar"><span class="svc-value">13</span><div class="svc-track"><div class="svc-fill" style="height:62%"></div></div><span class="svc-month">Ноя</span></div>
+            <div class="svc-bar"><span class="svc-value">17</span><div class="svc-track"><div class="svc-fill" style="height:81%"></div></div><span class="svc-month">Дек</span></div>
+          </div>
+        </div>
+      </section>
+      <section class="panel report-panel">
+        <div class="rphead"><div><h2>Структура по типам</h2><p>193 службы 2026 года</p></div></div>
+        <div class="rpbody">
+          <div class="donut-wrap">
+            <div class="donut" style="--segments:conic-gradient(#2F6FED 0 289.1deg,#7FA8E8 289.1deg 326.5deg,#49A7A1 326.5deg 337.7deg,#D2A64A 337.7deg 345.3deg,#C3D0E1 345.3deg 360deg)">
+              <div class="donut-center"><strong>193</strong><small>службы</small></div>
+            </div>
+            <div class="donut-legend">
+              <div class="donut-row"><span class="sw" style="background:#2F6FED"></span><span>Литургия</span><b>155</b></div>
+              <div class="donut-row"><span class="sw" style="background:#7FA8E8"></span><span>Всенощное бдение</span><b>20</b></div>
+              <div class="donut-row"><span class="sw" style="background:#49A7A1"></span><span>Литургия Преждеосвященных Даров</span><b>6</b></div>
+              <div class="donut-row"><span class="sw" style="background:#D2A64A"></span><span>Великий канон</span><b>4</b></div>
+              <div class="donut-row"><span class="sw" style="background:#C3D0E1"></span><span>Другие</span><b>8</b></div>
+            </div>
+          </div>
+          <p class="donut-note">В «Другие» — редкие типы, включая «Не указан» (3 службы). Литургия — 80,3% всех служб.</p>
+        </div>
+      </section>
+    </div>
+
+    <section class="panel report-panel">
+      <div class="rphead"><div><h2>Топ храмов по службам</h2><p>Подтверждённые службы 2026 года; без мероприятий</p></div><span class="report-link">Показать все 74 →</span></div>
+      <div class="rpbody" style="padding:0 18px 12px">
+        <div class="top-list">
+          <div class="top-row"><span class="top-rank">1</span><span class="top-name">Покровский Архиерейский собор</span><div class="top-bar"><i style="width:100%"></i></div><span class="top-count">22</span></div>
+          <div class="top-row"><span class="top-rank">2</span><span class="top-name">Свято-Никольский (Свято-Николаевский) женский монастырь</span><div class="top-bar"><i style="width:100%"></i></div><span class="top-count">22</span></div>
+          <div class="top-row"><span class="top-rank">3</span><span class="top-name">Кафедральный собор в честь ап. Андрея Первозванного</span><div class="top-bar"><i style="width:73%"></i></div><span class="top-count">16</span></div>
+          <div class="top-row"><span class="top-rank">4</span><span class="top-name">Храм в честь свв. блгв. кн. Петра и Февронии</span><div class="top-bar"><i style="width:68%"></i></div><span class="top-count">15</span></div>
+          <div class="top-row"><span class="top-rank">5</span><span class="top-name">Храм в честь свт. Николая Чудотворца (ул. Песчаная)</span><div class="top-bar"><i style="width:68%"></i></div><span class="top-count">15</span></div>
+          <div class="top-row"><span class="top-rank">6</span><span class="top-name">Храм в честь св. равноап. вел. кн. Ольги</span><div class="top-bar"><i style="width:36%"></i></div><span class="top-count">8</span></div>
+          <div class="top-row"><span class="top-rank">7</span><span class="top-name">Храм в честь ап. Иоанна Богослова</span><div class="top-bar"><i style="width:32%"></i></div><span class="top-count">7</span></div>
+          <div class="top-row"><span class="top-rank">8</span><span class="top-name">Храм в честь вмч. Георгия Победоносца</span><div class="top-bar"><i style="width:27%"></i></div><span class="top-count">6</span></div>
+        </div>
+      </div>
+    </section>
+
+    <div class="detail-bridge">
+      <div><b>Детализация по месяцам, благочиниям и храмам</b><span>Существующая таблица статистики остаётся ниже, без изменений; диаграммы — дополнение к ней.</span></div>
+      <span class="report-link">Таблица ниже ↓</span>
+    </div>
+
+    <div class="mock-foot"><span><b>Макет.</b> Цифры и структура — фактические данные 2026 года из рабочей базы.</span><span>Службы · подтверждённые / все неотменённые</span></div>
+  </main>
+</div>
+</body>
+</html>

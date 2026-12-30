@@ -185,6 +185,8 @@ dialog form{display:grid;gap:13px;padding:22px}
 .churchcard > label{margin-top:0}
 .churchhint:not(:empty){display:grid;gap:3px;background:#EAF2FF;border:1px solid #B9D2F2;border-radius:10px;padding:10px 13px;color:#1D3F70}
 #editform input[name="color"]{max-width:110px}
+#editform .formgrid input[name="color"],
+#editform .formgrid select[name="wine"]{width:100%;max-width:none;min-width:0;box-sizing:border-box}
 #candidatechips{display:flex;flex-wrap:wrap;gap:5px}
 .chip{border:1px solid #BBD3F2;border-radius:15px;background:#fff;padding:5px 9px;font-size:12px;text-align:left;color:#1B3E6E}
 .chip.exhausted{border-color:#D6D4CF;background:#EFEEEA;color:#8F9497}
@@ -323,6 +325,114 @@ option.exhausted{color:#9A9FA2}
 .stats-table tr.stats-total td{font-weight:800;background:#EDF5FF;border-top:2px solid #BBD4F2}
 .stats-table tr.stats-unassigned td{background:#FFF8E8;color:#8A5A00}
 .stats-table tr.stats-child td.stats-label{padding-left:28px;font-weight:500;color:#3D5674}
+.stats-print-head{display:none}
+.stats-filters-wine .stats-filter-grid{grid-template-columns:repeat(auto-fit,minmax(128px,1fr))}
+.stats-tabs{display:inline-flex;gap:4px;padding:4px;border:1px solid #C9DBF2;border-radius:13px;background:#EDF5FF;margin:0 0 14px}
+.stats-tab{display:inline-flex;align-items:center;gap:7px;border:1px solid transparent;border-radius:10px;background:transparent;color:#315B8D;padding:9px 14px;font-size:13px;font-weight:650}
+.stats-tab:hover{background:#F7FAFF}
+.stats-tab.active{background:#fff;border-color:#C9DBF2;color:#12345F;box-shadow:0 4px 12px #173B7214}
+.stats-tab .new-dot{width:6px;height:6px;border-radius:50%;background:#2F9D65}
+.stats-kpi-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(158px,1fr));gap:10px;margin:14px 0}
+.stats-kpi-card{background:#fff;border:1px solid var(--line);border-top:3px solid #2F6FED;border-radius:14px;padding:13px 15px;box-shadow:0 6px 18px #173B7210;min-width:0}
+.stats-kpi-card small{display:block;font-size:11px;color:#5C728D;line-height:1.25}
+.stats-kpi-card b{display:block;font-family:Georgia,serif;font-size:29px;font-weight:500;line-height:1.1;color:#0A1E3A;margin:4px 0 1px;white-space:nowrap}
+.stats-kpi-card span{display:block;font-size:10.5px;color:#6B7E97;line-height:1.25}
+.stats-kpi-card.wine{border-top-color:#8D3C5A}
+.stats-kpi-card.quota{border-top-color:#C9A24A}
+.stats-caption{font-size:11.5px;color:#6A7F98;margin:0 0 13px}
+.stats-caption b{color:#405E7F}
+.stats-report-grid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(360px,.75fr);gap:14px;margin:0 0 14px}
+.stats-report-panel{padding:0;margin-bottom:14px}
+.stats-report-panel .stats-report-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;padding:16px 18px 12px}
+.stats-report-panel .stats-report-head h2{margin:0 0 3px;font-size:19px}
+.stats-report-panel .stats-report-head p{margin:0;font-size:12px}
+.stats-report-panel .stats-report-body{padding:0 18px 16px}
+.stats-report-panel .stats-report-body.flush{padding:0}
+.stats-legend{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:0 0 8px;font-size:11.5px;color:#617892}
+.stats-legend .stats-dot{width:9px;height:9px;border-radius:3px;display:inline-block;margin-right:4px;vertical-align:-1px}
+.stats-dot.confirmed{background:#2F6FED}.stats-dot.planned{background:#F0B35A}
+.stats-month-chart{display:flex;align-items:flex-end;gap:9px;height:225px;padding:11px 4px 0;border-top:1px solid #E6EFFB;margin-top:4px}
+.stats-month-col{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;flex:1;min-width:0;height:100%;gap:7px}
+.stats-month-value{font-size:11px;font-weight:750;color:#234D86;font-variant-numeric:tabular-nums;line-height:1}
+.stats-month-track{display:flex;align-items:flex-end;height:158px;width:100%;max-width:36px;border-bottom:1px solid #D6E3F4}
+.stats-month-stack{width:100%;display:flex;flex-direction:column;justify-content:flex-end;border-radius:7px 7px 2px 2px;overflow:hidden;box-shadow:0 3px 9px #2F6FED18}
+.stats-month-stack .confirmed{background:linear-gradient(180deg,#6DA2F0,#2F6FED)}
+.stats-month-stack .planned{background:linear-gradient(180deg,#F6CD8B,#EAA342)}
+.stats-month-label{font-size:11px;color:#60758E;line-height:1.1}
+.stats-month-col.selected .stats-month-label{color:#144B9A;font-weight:750}
+.stats-month-col.selected .stats-month-value{color:#0F3F88}
+.stats-month-col.selected .stats-month-track{border-bottom-color:#7AA9EE;box-shadow:0 4px 0 -2px #D6E7FC}
+.stats-donut-wrap{display:flex;align-items:center;gap:18px;padding:18px 0 4px}
+.stats-donut{width:168px;height:168px;border-radius:50%;position:relative;flex:0 0 auto;box-shadow:0 8px 24px #173B7214;background:#E8F0FB}
+.stats-donut::after{content:'';position:absolute;inset:27px;border-radius:50%;background:#fff}
+.stats-donut-center{position:absolute;inset:0;display:grid;place-items:center;z-index:1;text-align:center}
+.stats-donut-center b{display:block;font-family:Georgia,serif;font-size:31px;font-weight:500;color:#0A1E3A;line-height:1}
+.stats-donut-center small{display:block;color:#6B7E97;font-size:11px;margin-top:2px}
+.stats-donut-legend{display:grid;gap:8px;min-width:0;font-size:12px}
+.stats-donut-row{display:grid;grid-template-columns:11px minmax(80px,1fr) auto;gap:7px;align-items:center;color:#35516E}
+.stats-donut-row .sw{width:9px;height:9px;border-radius:3px}
+.stats-donut-row b{font-weight:650;color:#1E3A5F}
+.stats-donut-note{font-size:11px;color:#71869D;margin:10px 0 0;line-height:1.35}
+.stats-top-list{display:grid;border-top:1px solid #E6EFFB}
+.stats-top-row{display:grid;grid-template-columns:26px minmax(180px,1.3fr) minmax(130px,1.5fr) 52px;gap:11px;align-items:center;padding:9px 0;border-bottom:1px solid #EDF3FB}
+.stats-top-row:last-child{border-bottom:0}
+.stats-top-rank{font-size:11px;color:#8CA0B7;text-align:right;font-variant-numeric:tabular-nums}
+.stats-top-name{font-size:12.5px;color:#1F3955;line-height:1.25;font-weight:600}
+.stats-top-bar{height:13px;border-radius:999px;background:#EEF5FE;overflow:hidden}
+.stats-top-bar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#8FB5ED,#2F6FED)}
+.stats-top-count{text-align:right;font-size:13px;font-weight:750;color:#173B63;font-variant-numeric:tabular-nums}
+.stats-link{font-size:12px;color:#2F6FED;white-space:nowrap;background:none;border:0;padding:0;text-decoration:none}
+.stats-detail-bridge{display:flex;align-items:center;justify-content:space-between;gap:16px;border:1px solid #D5E3F4;border-radius:14px;background:#F8FBFF;padding:13px 16px;margin:0 0 14px;color:#506B88;font-size:12px}
+.stats-detail-bridge b{color:#1E416D;font-size:13px}
+.stats-detail-bridge span{display:block;font-size:11.5px;color:#71869D;margin-top:2px}
+.stats-info-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:9px 11px;border:1px solid #D7E6F8;border-radius:10px;background:#F8FBFF;font-size:12px;color:#466382;margin:0 0 9px}
+.stats-info-row:last-child{margin-bottom:0}
+.stats-info-row b{color:#174676}
+.stats-report-note{margin:10px 0 0;font-size:11.5px;line-height:1.4}
+.stats-report-table{width:100%;border-collapse:collapse;font-size:12.5px}
+.stats-report-table th{text-align:left;font-size:10.5px;letter-spacing:.5px;text-transform:uppercase;color:#48698E;font-weight:750;padding:10px 9px;border-bottom:1px solid #DCE9F8;background:#F7FAFF}
+.stats-report-table td{padding:10px 9px;border-bottom:1px solid #E6EFF9;vertical-align:middle}
+.stats-report-table tr:last-child td{border-bottom:0}
+.stats-report-table .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.stats-report-table .churchname{font-weight:600;color:#1E3A5F;line-height:1.25}
+.stats-report-table .sharecell{min-width:94px}
+.stats-sharebar{height:6px;border-radius:999px;background:#EDF4FD;overflow:hidden;margin-top:4px}
+.stats-sharebar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#8D3C5A,#B05A7A)}
+.stats-wine-wrap{overflow:auto}
+.stats-wine-chart{display:flex;align-items:flex-end;gap:9px;height:235px;padding:11px 4px 0;border-top:1px solid #E6EFFB;margin-top:4px}
+.stats-wine-col{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;flex:1;min-width:0;height:100%;gap:5px}
+.stats-wine-value{font-size:11px;font-weight:750;color:#5B3B4A;font-variant-numeric:tabular-nums;line-height:1}
+.stats-wine-track{display:flex;align-items:flex-end;height:154px;width:100%;max-width:36px;border-bottom:1px solid #D6E3F4}
+.stats-wine-fill{width:100%;border-radius:7px 7px 2px 2px;background:linear-gradient(180deg,#A55072,#7A2E4D);box-shadow:0 3px 9px #7A2E4D22}
+.stats-wine-month{font-size:11px;color:#60758E;line-height:1.1}
+.stats-wine-services{font-size:9.5px;color:#8A9BAF;line-height:1.1;white-space:nowrap}
+.stats-wine-col.selected .stats-wine-month{color:#5E2040;font-weight:750}
+.stats-wine-col.selected .stats-wine-track{border-bottom-color:#B58398;box-shadow:0 4px 0 -2px #F0DDE4}
+.stats-color-summary{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 12px;padding:10px 11px;border:1px solid #D7E6F8;border-radius:10px;background:#F8FBFF;font-size:12px;color:#466382}
+.stats-color-summary b{color:#174676}
+.stats-color-list{display:grid;border-top:1px solid #E6EFFB}
+.stats-color-row{display:grid;grid-template-columns:26px minmax(140px,200px) minmax(120px,1fr) 58px 64px;gap:11px;align-items:center;padding:11px 0;border-bottom:1px solid #EDF3FB}
+.stats-color-row:last-child{border-bottom:0}
+.stats-color-row.zero .stats-color-name{color:#8CA0B7}
+.stats-color-row.zero .stats-color-bar i{background:#DCE7F4}
+.stats-color-row.zero .stats-color-count,.stats-color-row.zero .stats-color-pct{color:#9AABBE;font-weight:500}
+.stats-color-row.nocolor .stats-color-swatch{border-style:dashed;background:#F8FBFF}
+.stats-color-swatch{width:22px;height:22px;border-radius:7px;border:1px solid #CBD5E1;box-shadow:inset 0 0 0 2px #ffffff88}
+.stats-color-name{font-size:12.5px;line-height:1.25;color:#2B435F}
+.stats-color-name b{display:block;font-size:12px;color:#1C3654;letter-spacing:.03em}
+.stats-color-bar{height:14px;border-radius:999px;background:#EEF5FE;overflow:hidden}
+.stats-color-bar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#9DBFEA,#4C84D8)}
+.stats-color-count{text-align:right;font-size:14px;font-weight:750;color:#173B63;font-variant-numeric:tabular-nums}
+.stats-color-pct{text-align:right;font-size:12px;color:#627892;font-variant-numeric:tabular-nums}
+.stats-color-empty{padding:36px 24px 38px;text-align:center}
+.stats-empty-icon{width:68px;height:68px;margin:0 auto 16px;border:2px dashed #B7CBE4;border-radius:50%;position:relative;background:radial-gradient(circle at 34% 28%,#FFFFFF 0%,#EFF6FF 100%)}
+.stats-empty-icon::after{content:'?';position:absolute;inset:0;display:grid;place-items:center;font-family:Georgia,serif;font-size:28px;color:#7E9BBD}
+.stats-color-empty h3{font-family:Georgia,serif;font-size:23px;font-weight:500;color:#0A1E3A;margin:0 0 7px}
+.stats-color-empty p{max-width:600px;margin:0 auto 12px;font-size:13px;line-height:1.5}
+.stats-color-empty .actions{justify-content:center;margin-top:16px}
+.stats-color-empty .notice{max-width:680px;margin:14px auto 0;text-align:left}
+.stats-empty-note{display:block;margin-top:9px;font-size:11px;color:#71869D}
+.stats-print-title{display:none}
 .quota-year-settings .quota-admin-actions{margin:12px 0 10px}
 .quota-snapshot-line{font-size:12px;margin:6px 0 8px}
 .legend .lg-rule{background:#EDF4FF;border:1px solid #B9D2F2}
@@ -362,7 +472,7 @@ tr.sunday .datecell small{font-weight:700}
 .dangerbtn:hover{background:#8E1A12;border-color:#8E1A12}
 .listrow.quota-exhausted{background:#F2F1ED}
 .listrow.quota-exhausted b,.listrow.quota-exhausted small,.listrow.quota-exhausted .textbutton{color:#8D9296}
-.warning{background:#FFF3D6;border:1px solid #E4C472;border-radius:9px;padding:8px 10px;color:#684A00;font-size:12px;font-weight:650;line-height:1.4}
+.warning{background:linear-gradient(90deg,#FFF0B8,#FFE7A0);border:1px solid #EAB34A;border-left:4px solid #E26800;border-radius:9px;padding:8px 10px;color:#7A3D00;font-size:12px;font-weight:750;line-height:1.4}
 .churchhint .warning{margin-top:6px}
 /* Compact schedule workspace */
 .layout.page-schedule .topbar{display:none}
@@ -531,7 +641,8 @@ tr.sunday .datecell small{font-weight:700}
 .combo-option small{display:block;margin-top:2px;font-size:10.5px;line-height:1.3;color:#5D708A}
 .combo-option-address{color:#6A7D94}
 .combo-option-quota{color:#3F5C7C;font-weight:600}
-.combo-option-alert{color:#9A5A00;font-weight:650}
+.combo-option .combo-option-alert{display:block;width:fit-content;max-width:100%;margin-top:5px;padding:5px 9px;border:1px solid #EAB34A;border-left:4px solid #E26800;border-radius:7px;background:linear-gradient(90deg,#FFF0B8,#FFE7A0);color:#7A3D00;font-size:11.5px;font-weight:800;line-height:1.3;letter-spacing:.01em;box-shadow:0 1px 0 #FFFFFF99}
+.combo-option-alert{color:#7A3D00;font-weight:750}
 .combo-option .combo-warning{color:#9A6A00;font-weight:600}
 .combo-option.exhausted{background:#F3F2EF;color:#8D9296}
 .combo-option.exhausted:hover{background:#EEEDE9}
@@ -603,4 +714,17 @@ tr.sunday .datecell small{font-weight:700}
   .stats-table-head{padding:0;margin:0 0 2mm;border:0}
   .stats-table th,.stats-table td{font-size:7.5pt;padding:1.2mm}
   .stats-table tr.stats-child td.stats-label{padding-left:28px}
+  .stats-tabs,.stats-detail-bridge,.stats-link,.stats-reset{display:none!important}
+  .stats-print-head{display:block!important;font-family:Georgia,serif;font-size:16pt;color:#0A1E3A;margin:0 0 3mm;padding-bottom:2mm;border-bottom:1px solid #999}
+  .stats-kpi-cards{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:2mm!important;margin:0 0 2mm!important}
+  .stats-kpi-card{box-shadow:none!important;border:1px solid #999!important;break-inside:avoid}
+  .stats-report-grid{grid-template-columns:minmax(0,1.3fr) minmax(0,.7fr)!important;gap:2mm!important;margin-bottom:2mm!important}
+  .stats-report-panel{break-inside:avoid}
+  .stats-report-panel .stats-report-head{padding:0 0 1.5mm!important}
+  .stats-report-panel .stats-report-body{padding:0 0 1.5mm!important}
+  .stats-month-chart,.stats-wine-chart{background:#fff!important;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  .stats-month-stack,.stats-month-stack *, .stats-wine-fill, .stats-top-bar i, .stats-color-bar i, .stats-color-swatch, .stats-donut, .stats-sharebar i{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  .stats-top-row{padding:1.2mm 0}
+  .stats-color-row{padding:1.2mm 0}
+  .stats-table-head{padding:0;margin:0 0 2mm;border:0}
 }
