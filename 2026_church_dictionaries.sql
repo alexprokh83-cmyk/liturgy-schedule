@@ -1,4 +1,5 @@
 -- Dictionaries for church cards: deaneries (благочиния) and object types.
+-- Also stores the default annual quota for each object type (default_quota).
 -- Run in Supabase SQL Editor. Idempotent.
 begin;
 
@@ -14,9 +15,11 @@ create table if not exists public.church_kind_catalog (
   name text primary key,
   sort_order integer not null default 100,
   active boolean not null default true,
+  default_quota integer,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+alter table public.church_kind_catalog add column if not exists default_quota integer;
 
 alter table public.district_catalog enable row level security;
 alter table public.church_kind_catalog enable row level security;

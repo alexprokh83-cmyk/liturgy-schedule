@@ -1,6 +1,10 @@
 -- Bishop's blessing of a monthly schedule.
--- Run in Supabase SQL Editor after 2026_service_catalog.sql, 2026_role_access.sql
--- and 2026_audit_log.sql. Idempotent.
+-- Run after 2026_service_catalog.sql, 2026_role_access.sql and 2026_audit_log.sql.
+-- Any later insert/update/delete in a blessed month marks the blessing as
+-- changed (invalidated_at); the bishop must bless that month again. The bishop
+-- can bless the current/future months, and can re-bless a previously blessed
+-- past month after it was changed. A security definer RPC is used because the
+-- bishop is read-only under RLS. Idempotent.
 begin;
 
 create table if not exists public.schedule_blessings (
@@ -13,8 +17,14 @@ create table if not exists public.schedule_blessings (
   choice_count integer not null default 0,
   events_count integer not null default 0,
   empty_count integer not null default 0,
+  invalidated_at timestamptz,
+  invalidated_by uuid,
+  invalidated_email text not null default '',
   primary key (year, month)
 );
+alter table public.schedule_blessings add column if not exists invalidated_at timestamptz;
+alter table public.schedule_blessings add column if not exists invalidated_by uuid;
+alter table public.schedule_blessings add column if not exists invalidated_email text not null default '';
 
 alter table public.schedule_blessings enable row level security;
 
@@ -54,6 +64,14 @@ begin
   end if;
   if p_year is null or p_month is null or p_year < 1900 or p_year > 2099 or p_month < 1 or p_month > 12 then
     raise exception 'Некорректный месяц или год.';
+  end if;
+  if make_date(p_year, p_month, 1) < date_trunc('month', now())::date then
+    select blessed_at into v_existing
+    from public.schedule_blessings
+    where year = p_year and month = p_month;
+    if v_existing is null then
+      raise exception 'Прошлый месяц не был благословлён. Первоначальное благословение прошлого месяца недоступно; переблагословить можно только ранее благословлённый месяц после изменений.' using errcode = '42501';
+    end if;
   end if;
 
   v_start := make_date(p_year, p_month, 1);
@@ -117,9 +135,10 @@ begin
     v_blessed_at := now();
 
     insert into public.schedule_blessings
-      (year, month, blessed_at, blessed_by, blessed_email, services_count, choice_count, events_count, empty_count)
+      (year, month, blessed_at, blessed_by, blessed_email, services_count, choice_count, events_count, empty_count,
+       invalidated_at, invalidated_by, invalidated_email)
     values
-      (p_year, p_month, v_blessed_at, auth.uid(), v_email, v_services, v_choices, v_events, v_empty)
+      (p_year, p_month, v_blessed_at, auth.uid(), v_email, v_services, v_choices, v_events, v_empty, null, null, '')
     on conflict (year, month) do update set
       blessed_at = excluded.blessed_at,
       blessed_by = excluded.blessed_by,
@@ -127,7 +146,10 @@ begin
       services_count = excluded.services_count,
       choice_count = excluded.choice_count,
       events_count = excluded.events_count,
-      empty_count = excluded.empty_count;
+      empty_count = excluded.empty_count,
+      invalidated_at = null,
+      invalidated_by = null,
+      invalidated_email = '';
 
     if to_regclass('public.audit_log') is not null then
       insert into public.audit_log (user_id, user_email, section, action, entity_id, entity_name, detail, changes)
@@ -159,6 +181,39 @@ begin
   );
 end;
 $$;
+
+create or replace function public.mark_blessing_changed()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_email text := lower(coalesce(auth.jwt() ->> 'email',''));
+begin
+  if v_email = 'arhierey.zp@ukr.net' then
+    return coalesce(new, old);
+  end if;
+  if tg_op in ('UPDATE','DELETE') and old.date is not null then
+    update public.schedule_blessings
+      set invalidated_at = now(), invalidated_by = auth.uid(), invalidated_email = v_email
+      where year = extract(year from old.date)::int
+        and month = extract(month from old.date)::int;
+  end if;
+  if tg_op in ('INSERT','UPDATE') and new.date is not null then
+    update public.schedule_blessings
+      set invalidated_at = now(), invalidated_by = auth.uid(), invalidated_email = v_email
+      where year = extract(year from new.date)::int
+        and month = extract(month from new.date)::int;
+  end if;
+  return coalesce(new, old);
+end;
+$$;
+
+drop trigger if exists schedule_entries_blessing_guard on public.schedule_entries;
+create trigger schedule_entries_blessing_guard
+after insert or update or delete on public.schedule_entries
+for each row execute function public.mark_blessing_changed();
 
 revoke all on function public.bless_schedule_month(integer, integer, boolean) from public;
 revoke all on function public.bless_schedule_month(integer, integer, boolean) from anon;

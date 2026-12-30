@@ -106,9 +106,10 @@ export function quotaLimit(church){
   return Number.isFinite(n)?n:null;
 }
 export function isQuotaExhausted(church,count){const q=quotaLimit(church);return q!==null&&count>=q;}
-// Количество проведённых и запланированных служб: все не отменённые записи года.
+// Квота и последняя служба: только подтверждённые службы. Черновики и «На выбор»
+// на квоту не влияют, пока их не подтвердят (вручную или благословением архиерея).
 export function stats(churchId, entries, year, today=iso(new Date())) {
-  const eligible=entries.filter(e=>e.church_id===churchId && e.status!=='cancelled' && countsAsService(e));
+  const eligible=entries.filter(e=>e.church_id===churchId && e.status==='confirmed' && countsAsService(e));
   return {count:eligible.filter(e=>e.date.startsWith(year+'-')).length,
     last:eligible.filter(e=>e.date<=today).map(e=>e.date).sort().at(-1)||null};
 }

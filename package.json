@@ -10,7 +10,8 @@
     "test": "node --test core.test.mjs",
     "verify": "node scripts/verify-auth.mjs",
     "import-archive": "node scripts/import-archive.mjs",
-    "import-calendar": "node scripts/import-calendar.mjs"
+    "import-calendar": "node scripts/import-calendar.mjs",
+    "backup": "node scripts/backup.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.121.0",

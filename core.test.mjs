@@ -33,7 +33,7 @@ test('generation groups candidates and links vigils',()=>{
   const updated=syncChildren(entries,{...parent,church_id:'CH_01',status:'confirmed'});
   assert.equal(updated.find(c=>c.id===child.id).church_id,'CH_01');
 });
-test('statistics count all non-cancelled planned services for the graph year',()=>{
+test('quota statistics count only confirmed services for the graph year',()=>{
   const rows=[
     {church_id:'a',date:'2025-04-12',status:'confirmed',service_type:LITURGY},
     {church_id:'a',date:'2026-04-12',status:'cancelled',service_type:LITURGY},
@@ -42,7 +42,7 @@ test('statistics count all non-cancelled planned services for the graph year',()
     {church_id:'a',date:'2027-04-14',status:'draft',service_type:LITURGY}
   ];
   assert.deepEqual(stats('a',rows,2026,'2026-12-28'),{count:0,last:'2025-04-12'});
-  assert.deepEqual(stats('a',rows,2027,'2026-12-28'),{count:3,last:'2025-04-12'});
+  assert.deepEqual(stats('a',rows,2027,'2026-12-28'),{count:1,last:'2025-04-12'});
   assert.deepEqual(stats('b',rows,2027),{count:0,last:null});
   const withUnknown=[
     {church_id:'c',date:'2026-04-12',status:'confirmed',service_type:'Не указан'},
@@ -61,7 +61,7 @@ test('annual quota limits and exhausted state',()=>{
   assert.equal(isQuotaExhausted({annual_quota:3},3),true);
   assert.equal(isQuotaExhausted({},9),false);
 });
-test('annual quota usage resets on January 1 and keeps the annual limit',()=>{
+test('annual quota usage resets on January 1 and ignores unconfirmed entries',()=>{
   const rows=[
     {church_id:'a',date:'2026-12-31',status:'confirmed',service_type:LITURGY},
     {church_id:'a',date:'2027-01-01',status:'draft',service_type:LITURGY},
@@ -71,8 +71,8 @@ test('annual quota usage resets on January 1 and keeps the annual limit',()=>{
   const dec=stats('a',rows,2026,'2027-01-02');
   const jan=stats('a',rows,2027,'2027-01-02');
   assert.equal(dec.count,1);
-  assert.equal(jan.count,2);
-  assert.equal(isQuotaExhausted({annual_quota:2},jan.count),true);
+  assert.equal(jan.count,0);
+  assert.equal(isQuotaExhausted({annual_quota:2},jan.count),false);
   assert.equal(isQuotaExhausted({annual_quota:2},dec.count),false);
   assert.equal(isQuotaExhausted({annual_quota:3},stats('a',rows,2028,'2028-01-01').count),false);
 });
