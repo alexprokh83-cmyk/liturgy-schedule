@@ -702,8 +702,10 @@ function entryProblems(e){
   const gaps=[];
   if(!String(e.service_type||'').trim())gaps.push('не указан тип службы');
   if(!isEventType(e.service_type)&&!e.church_id)gaps.push('не назначен храм');
-  if(colorRequiredForEntry(e)&&!String(e.color||'').trim())gaps.push('не указан цвет облачения');
-  if(!isEventType(e.service_type)&&isLiturgyType(e.service_type)&&!(Number(e.wine)>0))gaps.push('не указано вино');
+  if(can('bless')){
+    if(colorRequiredForEntry(e)&&!String(e.color||'').trim())gaps.push('не указан цвет облачения');
+    if(!isEventType(e.service_type)&&isLiturgyType(e.service_type)&&!(Number(e.wine)>0))gaps.push('не указано вино');
+  }
   return gaps;
 }
 function showProblemHighlights(){return blessingProblemKey===monthPrefix()||!!blessingFor(year,month);}
@@ -1210,7 +1212,7 @@ function schedule(){
     html+='<div class="notice warn"><b>Прошлый период доступен только для просмотра.</b> '+(rebless?'График изменён после благословения — архиерей может переблагословить месяц. ':'')+'Изменять прошлые месяцы и годы может только администратор.</div>';
   }
   if(config.cloud&&mode==='supabase'&&!data.blessingsAvailable)html+='<div class="notice warn"><b>Благословение графика пока не подключено.</b> Выполните <code>2026_blessing.sql</code> в Supabase SQL Editor — после этого появится кнопка архиерея и отметка о благословении.</div>';
-  if(problemRows)html+='<div class="notice danger"><b>Проблемные строки отмечены красным и значком «!» ('+problemRows+').</b> Воскресные строки остаются бледно-розовыми. Проверьте пропуски: не назначен храм, не указан цвет облачения по флагу, вино для Литургии.</div>';
+  if(problemRows)html+='<div class="notice danger"><b>'+(can('bless')?'Проблемные строки отмечены красным и значком «!» ('+problemRows+').':'Строки без храма отмечены красным и значком «!» ('+problemRows+').')+'</b> '+(can('bless')?'Воскресные строки остаются бледно-розовыми. Проверьте пропуски: не назначен храм, не указан цвет облачения по флагу, вино для Литургии.':'Назначьте храм; цвет облачения и вино проверяет архиерей при благословении.')+'</div>';
   html+='<div class="schedule-tools"><div class="schedule-toolbar"><div class="schedfilters">'+scheduleFilters()+'</div><div class="kpirow">'+
     kpiChip('Записей в месяце',rows.length)+kpiChip('Без назначения',unresolved,'warn')+kpiChip('Подтверждено',confirmed,'ok')+'</div></div>'+
     '<div class="schedule-toolbar sub"><div class="legend"><span><i class="lg-sunday"></i>воскресенье</span><span><i class="lg-event"></i>событие / мероприятие</span><span><i class="lg-empty"></i>свободный день</span></div>'+
