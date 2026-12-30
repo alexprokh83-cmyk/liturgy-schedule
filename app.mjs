@@ -1629,10 +1629,65 @@ async function saveColorItem(row,isNew){
   }
   render();
 }
+function usageCountText(n,one,few,many){return statsFmt(n)+' '+statsRu(n,one,few,many);}
+function usageDates(entries,max=3){const dates=[...new Set(entries.map(e=>shortDate(e.date)).filter(Boolean))].slice(0,max);return dates.length?' ('+dates.join(', ')+')':'';}
+function showDeleteBlocked(title,lines){
+  confirmDialog.innerHTML='<div class="confirmbox"><h2>Удаление невозможно</h2><p class="confirmtitle">'+esc(title)+'</p><p class="muted">Сначала уберите ссылки на эту сущность:</p><ul class="delete-usage-list">'+lines.map(line=>'<li>'+esc(line)+'</li>').join('')+'</ul><p class="muted">После этого удаление станет доступно.</p><div class="confirmfoot"><button type="button" class="secondary" data-close-confirm>Понятно</button></div></div>';
+  confirmDialog.showModal();
+}
+function churchDeleteUsages(id){
+  const entries=data.entries.filter(e=>e.church_id===id);
+  const candidateEntries=data.entries.filter(e=>Array.isArray(e.candidates)&&e.candidates.includes(id));
+  const rules=data.rules.filter(r=>r.church_id===id);
+  const lines=[];
+  if(entries.length)lines.push('График: '+usageCountText(entries.length,'запись','записи','записей')+usageDates(entries)+'.');
+  if(candidateEntries.length)lines.push('Кандидаты «На выбор»: '+usageCountText(candidateEntries.length,'запись','записи','записей')+usageDates(candidateEntries)+'.');
+  if(rules.length)lines.push('Правила: '+usageCountText(rules.length,'правило','правила','правил')+'.');
+  return lines;
+}
+function ruleDeleteUsages(id){
+  const entries=data.entries.filter(e=>e.rule_id===id);
+  return entries.length?['График: '+usageCountText(entries.length,'запись','записи','записей')+usageDates(entries)+'.']:[];
+}
+function serviceTypeMatchesItem(value,name){return normalizeServiceType(String(value??'').trim())===normalizeServiceType(String(name??'').trim());}
+function catalogDeleteUsages(item){
+  const lines=[];
+  if(item.kind==='characteristic'){
+    const name=String(item.name||'').trim();
+    const entries=data.entries.filter(e=>Array.isArray(e.characteristics)&&e.characteristics.some(x=>String(x).trim()===name));
+    if(entries.length)lines.push('График: '+usageCountText(entries.length,'запись','записи','записей')+' с этой характеристикой'+usageDates(entries)+'.');
+  }else{
+    const entries=data.entries.filter(e=>serviceTypeMatchesItem(e.service_type,item.name));
+    const rules=data.rules.filter(r=>serviceTypeMatchesItem(r.service_type,item.name));
+    if(entries.length)lines.push('График: '+usageCountText(entries.length,'запись','записи','записей')+' с этим типом'+usageDates(entries)+'.');
+    if(rules.length)lines.push('Правила: '+usageCountText(rules.length,'правило','правила','правил')+' с этим типом.');
+  }
+  return lines;
+}
+function colorValueMatchesItem(value,item){
+  const v=String(value??'').trim().toLowerCase();if(!v)return false;
+  return v===String(item.code||'').trim().toLowerCase()||v===String(item.name||'').trim().toLowerCase();
+}
+function colorDeleteUsages(item){
+  const entries=data.entries.filter(e=>colorValueMatchesItem(e.color,item));
+  const rules=data.rules.filter(r=>colorValueMatchesItem(r.color,item));
+  const lines=[];
+  if(entries.length)lines.push('График: '+usageCountText(entries.length,'запись','записи','записей')+' с этим цветом'+usageDates(entries)+'.');
+  if(rules.length)lines.push('Правила: '+usageCountText(rules.length,'правило','правила','правил')+' с этим цветом.');
+  return lines;
+}
+function dictionaryDeleteUsages(kind,name){
+  const key=kind==='district'?'district':'kind';
+  const needle=String(name??'').trim().toLowerCase();
+  const churches=data.churches.filter(c=>String(c[key]??'').trim().toLowerCase()===needle);
+  return churches.length?['Храмы: '+usageCountText(churches.length,'храм','храма','храмов')+(churches.length===1?' использует это значение.':' используют это значение.')]:[];
+}
 async function deleteColorItem(code){
   if(!can('edit'))return;
   const item=colorCatalogAllRows().find(c=>c.code===code);if(!item)return;
-  if(!confirm('Удалить цвет «'+item.code+' — '+item.name+'»? Уже сохранённые записи не изменятся.'))return;
+  const blocked=colorDeleteUsages(item);
+  if(blocked.length){showDeleteBlocked('Цвет «'+item.code+' — '+item.name+'» используется',blocked);return;}
+  if(!confirm('Удалить цвет «'+item.code+' — '+item.name+'»? Это действие необратимо.'))return;
   try{
     if(config.cloud){
       await api('color_catalog','DELETE',null,'?code=eq.'+encodeURIComponent(code));
@@ -1701,7 +1756,10 @@ async function saveCatalogItem(row,isNew){
 async function deleteCatalogItem(id){
   if(!can('edit'))return;
   const item=catalogAllRows().find(c=>c.id===id);if(!item)return;
-  if(!confirm('Удалить «'+item.name+'» из справочника? Уже сохранённые записи не изменятся.'))return;
+  const blocked=catalogDeleteUsages(item);
+  const itemLabel=item.kind==='characteristic'?item.name:typeLabel(item.name);
+  if(blocked.length){showDeleteBlocked('«'+itemLabel+'» используется',blocked);return;}
+  if(!confirm('Удалить «'+itemLabel+'» из справочника? Это действие необратимо.'))return;
   try{
     if(config.cloud){
       await api('service_catalog','DELETE',null,'?id=eq.'+encodeURIComponent(id));
@@ -1862,7 +1920,9 @@ async function saveChurchDictionaryItem(kind,row,isNew){
 async function deleteChurchDictionary(kind,name){
   if(!can('edit'))return;
   const cfg=churchDictionaryConfig(kind),item=churchDictionaryRows(kind).find(r=>r.name===name);if(!item)return;
-  if(!confirm('Удалить «'+name+'» из справочника «'+cfg.title+'»? Уже сохранённые храмы не изменятся.'))return;
+  const blocked=dictionaryDeleteUsages(kind,name);
+  if(blocked.length){showDeleteBlocked('«'+name+'» используется',blocked);return;}
+  if(!confirm('Удалить «'+name+'» из справочника «'+cfg.title+'»? Это действие необратимо.'))return;
   try{
     if(config.cloud){
       await api(cfg.table,'DELETE',null,'?name=eq.'+encodeURIComponent(name));
@@ -2037,7 +2097,7 @@ function field(label,name,value,type='text',extra=''){
 }
 function lockDialog(){
   const form=modal.querySelector('form');if(!form)return;
-  form.querySelectorAll('button[type="submit"],.dangerbtn,[data-delete-entry],[data-catalog-delete],[data-remove-candidate]').forEach(b=>b.hidden=true);
+  form.querySelectorAll('button[type="submit"],.dangerbtn,[data-delete-entry],[data-church-delete],[data-rule-delete],[data-catalog-delete],[data-remove-candidate]').forEach(b=>b.hidden=true);
   form.querySelectorAll('input,select,textarea,button').forEach(el=>{if(el.matches('button[data-close]'))return;el.disabled=true;});
 }
 function selectField(label,name,opts){return '<label>'+label+'<select name="'+name+'">'+opts+'</select></label>';}
@@ -2407,7 +2467,21 @@ function editChurch(id){
     const next=clone();const i=next.churches.findIndex(x=>x.id===c.id);if(i<0)next.churches.push(updated);else next.churches[i]=updated;
     try{await commit(next);modal.close();toast('Храм сохранён');}catch(e){error(e);}
   };
+  if(id&&can('edit')){
+    const foot=modal.querySelector('.dialogfoot');
+    const del=document.createElement('button');del.type='button';del.className='secondary dangerbtn';del.dataset.churchDelete=id;del.textContent='Удалить';
+    foot.prepend(del);
+  }
   if(!can('edit'))lockDialog();
+}
+async function deleteChurch(id){
+  if(!can('edit'))return;
+  const c=church(id);if(!c)return;
+  const blocked=churchDeleteUsages(id);
+  if(blocked.length){showDeleteBlocked('Храм «'+c.name+'» используется',blocked);return;}
+  if(!confirm('Удалить храм «'+c.name+'»? Это действие необратимо.'))return;
+  const next=clone();next.churches=next.churches.filter(x=>x.id!==id);
+  try{await commit(next);if(modal.open)modal.close();toast('Храм удалён');}catch(e){error(e);}
 }
 function findRuleForEntry(entry,overrides={}){
   if(entry?.rule_id){const own=data.rules.find(r=>r.id===entry.rule_id);if(own)return own;}
@@ -2479,7 +2553,21 @@ function editRule(id,preset=null){
     if(id)next.rules=next.rules.map(x=>x.id===id?updated:x);else next.rules.push(updated);
     try{await commit(next);modal.close();toast('Правило сохранено');}catch(e){error(e);}
   };
+  if(id&&can('edit')){
+    const foot=modal.querySelector('.dialogfoot');
+    const del=document.createElement('button');del.type='button';del.className='secondary dangerbtn';del.dataset.ruleDelete=id;del.textContent='Удалить';
+    foot.prepend(del);
+  }
   if(!can('edit'))lockDialog();
+}
+async function deleteRule(id){
+  if(!can('edit'))return;
+  const r=data.rules.find(x=>x.id===id);if(!r)return;
+  const blocked=ruleDeleteUsages(id);
+  if(blocked.length){showDeleteBlocked('Правило «'+(r.feast||r.key||'')+'» используется',blocked);return;}
+  if(!confirm('Удалить правило «'+(r.feast||r.key||'')+'»? Это действие необратимо.'))return;
+  const next=clone();next.rules=next.rules.filter(x=>x.id!==id);
+  try{await commit(next);if(modal.open)modal.close();toast('Правило удалено');}catch(e){error(e);}
 }
 
 function comboSections(entry,q,showAll){
@@ -2997,7 +3085,9 @@ document.addEventListener('click',ev=>{
   if(b.dataset.edit)return editEntry(b.dataset.edit);
   if(b.dataset.addRule)return openRuleFromEntry();
   if(b.dataset.church)return editChurch(b.dataset.church);
+  if(b.dataset.churchDelete)return deleteChurch(b.dataset.churchDelete).catch(error);
   if(b.dataset.rule)return editRule(b.dataset.rule);
+  if(b.dataset.ruleDelete)return deleteRule(b.dataset.ruleDelete).catch(error);
   if(b.dataset.catalog)return editCatalog(b.dataset.catalog);
   if(b.dataset.catalogDelete)return deleteCatalogItem(b.dataset.catalogDelete).catch(error);
   if(b.dataset.districtDelete)return deleteChurchDictionary('district',b.dataset.districtDelete).catch(error);
