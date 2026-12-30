@@ -66,7 +66,7 @@ export const DEFAULT_CATALOG = [
   {id:'char-blagochinnye',name:'Благочинные',kind:'characteristic',sort_order:200,active:true,default_time:''},
   {id:'char-obshchegor',name:'Общегор.',kind:'characteristic',sort_order:210,active:true,default_time:''},
   {id:'char-obshcheparh',name:'Общеепарх.',kind:'characteristic',sort_order:220,active:true,default_time:''}
-];
+].map(c=>({...c,color_required:c.color_required!==false}));
 export const normalizeServiceType = type => type === LEGACY_LITURGY ? LITURGY : type === LEGACY_VIGIL ? VIGIL : type;
 export const LEGACY_EVENT_TYPES = ['Шахматный турнир (внебогослужебное)','Вечер колядок','День церковного певчего','Архиерейская ёлка','Общеепарх'];
 export const TYPE_LABELS = {[LITURGY]:'Литургия',[VIGIL]:'Всенощное бдение',[GREAT_VESPERS]:GREAT_VESPERS,[EVENT]:'Событие'};

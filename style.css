@@ -480,6 +480,9 @@ tr.sunday .datecell small{font-weight:700}
 .confirmfoot button{max-width:100%}
 .delete-usage-list{margin:0;padding-left:20px;display:grid;gap:6px;font-size:13px;line-height:1.45;color:#7A3D00}
 .delete-usage-list li::marker{color:#D96B00;font-weight:800}
+.bless-blockers{margin:0;padding-left:20px;display:grid;gap:4px;max-height:300px;overflow-y:auto;font-size:13px;line-height:1.4;color:#7A3D00}
+.bless-blockers li::marker{color:#D96B00;font-weight:800}
+.bless-blockers small{color:#8A6B3B}
 .dangerbtn{background:#B42318;border:1px solid #B42318;color:#fff;box-shadow:0 6px 16px #B4231833}
 .dangerbtn:hover{background:#8E1A12;border-color:#8E1A12}
 .listrow.quota-exhausted{background:#F2F1ED}

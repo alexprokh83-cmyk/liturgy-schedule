@@ -7,6 +7,7 @@ create table if not exists public.service_catalog (
   id text primary key,
   name text not null,
   kind text not null default 'service' check (kind in ('service','event','characteristic')),
+  color_required boolean not null default true,
   default_time text,
   sort_order integer not null default 100,
   active boolean not null default true,
@@ -16,6 +17,7 @@ create table if not exists public.service_catalog (
 );
 
 alter table public.service_catalog add column if not exists default_time text;
+alter table public.service_catalog add column if not exists color_required boolean not null default true;
 
 alter table public.service_catalog enable row level security;
 

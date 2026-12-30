@@ -38,6 +38,12 @@ if(calendarCheck.error?.code==='PGRST205'||/calendar_reference/i.test(calendarCh
 else if(calendarCheck.error)console.log('INFO calendar_reference: '+calendarCheck.error.message);
 else console.log('OK  calendar_reference: таблица доступна');
 
+const colorRequiredCheck=await supabase.from('service_catalog').select('color_required').limit(1);
+if(colorRequiredCheck.error?.code==='42703')console.log('INFO service_catalog.color_required: колонки ещё нет — выполните 2026_blessing_validation.sql');
+else if(colorRequiredCheck.error?.code==='PGRST205'||/service_catalog/i.test(colorRequiredCheck.error?.message||''))console.log('INFO service_catalog: таблицы ещё нет — выполните 2026_service_catalog.sql');
+else if(colorRequiredCheck.error)console.log('INFO service_catalog.color_required: '+colorRequiredCheck.error.message);
+else console.log('OK  service_catalog.color_required: колонка доступна');
+
 const quotaCategoryCheck=await supabase.from('churches').select('quota_category').limit(1);
 if(quotaCategoryCheck.error?.code==='42703')console.log('INFO quota_category: колонки ещё нет — выполните 2026_quota_categories.sql');
 else if(quotaCategoryCheck.error)console.log('INFO quota_category: '+quotaCategoryCheck.error.message);

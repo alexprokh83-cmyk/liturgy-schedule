@@ -68,11 +68,11 @@ try{sidebarCollapsed=localStorage.getItem('liturgy-sidebar-collapsed')==='1';}ca
 try{if(window.matchMedia('(max-width:1400px)').matches)sidebarCollapsed=true;}catch{}
 try{const saved=Number(localStorage.getItem('liturgy-warning-days-v2'));if(Number.isFinite(saved)&&saved>=1&&saved<=365)warningDays=Math.round(saved);}catch{}
 const authKey=()=>config.anonKey||config.publishableKey||'';
-const emptyData=()=>({churches:[],rules:[],entries:[],catalog:structuredClone(DEFAULT_CATALOG),colors:structuredClone(DEFAULT_COLORS),districts:structuredClone(DEFAULT_DISTRICTS),kinds:structuredClone(DEFAULT_CHURCH_KINDS),quotaCategories:structuredClone(DEFAULT_QUOTA_CATEGORIES),blessings:[],catalogAvailable:false,colorsAvailable:false,districtCatalogAvailable:false,kindCatalogAvailable:false,quotaCatalogAvailable:false,quotaCategoryAvailable:false,quotaSnapshotsAvailable:false,lastQuotaSnapshot:null,blessingsAvailable:false,characteristicsReady:false});
+const emptyData=()=>({churches:[],rules:[],entries:[],catalog:structuredClone(DEFAULT_CATALOG),colors:structuredClone(DEFAULT_COLORS),districts:structuredClone(DEFAULT_DISTRICTS),kinds:structuredClone(DEFAULT_CHURCH_KINDS),quotaCategories:structuredClone(DEFAULT_QUOTA_CATEGORIES),blessings:[],catalogAvailable:false,catalogColorRequiredAvailable:false,colorsAvailable:false,districtCatalogAvailable:false,kindCatalogAvailable:false,quotaCatalogAvailable:false,quotaCategoryAvailable:false,quotaSnapshotsAvailable:false,lastQuotaSnapshot:null,blessingsAvailable:false,characteristicsReady:false});
 let seed=config.cloud?{churches:[],rules:[],archive:[]}:await (await fetch('/seed.json')).json();
 const storageKey='liturgy-workspace-v1';
 const quotaSnapshotKey='liturgy-quota-snapshot-v1';
-const localDefaults=()=>({churches:seed.churches,rules:seed.rules,entries:[],catalog:structuredClone(DEFAULT_CATALOG),colors:structuredClone(DEFAULT_COLORS),districts:structuredClone(DEFAULT_DISTRICTS),kinds:structuredClone(DEFAULT_CHURCH_KINDS),quotaCategories:structuredClone(DEFAULT_QUOTA_CATEGORIES),blessings:[],catalogAvailable:true,colorsAvailable:true,districtCatalogAvailable:true,kindCatalogAvailable:true,quotaCatalogAvailable:true,quotaCategoryAvailable:true,quotaSnapshotsAvailable:true,lastQuotaSnapshot:null,blessingsAvailable:false,characteristicsReady:true});
+const localDefaults=()=>({churches:seed.churches,rules:seed.rules,entries:[],catalog:structuredClone(DEFAULT_CATALOG),colors:structuredClone(DEFAULT_COLORS),districts:structuredClone(DEFAULT_DISTRICTS),kinds:structuredClone(DEFAULT_CHURCH_KINDS),quotaCategories:structuredClone(DEFAULT_QUOTA_CATEGORIES),blessings:[],catalogAvailable:true,catalogColorRequiredAvailable:true,colorsAvailable:true,districtCatalogAvailable:true,kindCatalogAvailable:true,quotaCatalogAvailable:true,quotaCategoryAvailable:true,quotaSnapshotsAvailable:true,lastQuotaSnapshot:null,blessingsAvailable:false,characteristicsReady:true});
 try{
   if(config.cloud)data=emptyData();
   else{const saved=JSON.parse(localStorage.getItem(storageKey));data=saved?{...localDefaults(),...saved,catalog:Array.isArray(saved.catalog)&&saved.catalog.length?saved.catalog:structuredClone(DEFAULT_CATALOG),colors:Array.isArray(saved.colors)&&saved.colors.length?saved.colors:structuredClone(DEFAULT_COLORS),catalogAvailable:true,colorsAvailable:true,characteristicsReady:true}:localDefaults();}
@@ -87,6 +87,11 @@ function catalogAllRows(){
 }
 function catalogRows(kind=null){
   return catalogAllRows().filter(c=>c.active!==false&&(!kind||c.kind===kind));
+}
+function catalogColorRequired(item){return item?.color_required!==false;}
+function catalogColorRequiredCell(item){
+  if(item?.kind==='characteristic')return '—';
+  return catalogColorRequired(item)?'<span class="cat-status cat-on">обязателен</span>':'<span class="cat-status cat-off">не обязателен</span>';
 }
 function districtCatalogAllRows(){
   const rows=Array.isArray(data.districts)?data.districts:DEFAULT_DISTRICTS;
@@ -562,11 +567,11 @@ async function loadCloud(){
     cloudState='loading';cloudError='';render();
     try{
       const [churches,rules,entries]=await Promise.all(['churches','rules','schedule_entries'].map(table=>allRows(table)));
-      let catalog=[],catalogAvailable=false,colors=[],colorsAvailable=false,characteristicsReady=false;
+      let catalog=[],catalogAvailable=false,colors=[],colorsAvailable=false,characteristicsReady=false,catalogColorRequiredAvailable=false;
       let districts=structuredClone(DEFAULT_DISTRICTS),kinds=structuredClone(DEFAULT_CHURCH_KINDS),quotaCategories=structuredClone(DEFAULT_QUOTA_CATEGORIES),blessings=[],districtCatalogAvailable=false,kindCatalogAvailable=false,quotaCatalogAvailable=false,blessingsAvailable=false;
       let quotaCategoryAvailable=churches.some(c=>c&&typeof c==='object'&&Object.prototype.hasOwnProperty.call(c,'quota_category'));
       let quotaSnapshotsAvailable=false,lastQuotaSnapshot=null;
-      try{catalog=await allRows('service_catalog');catalogAvailable=true;}catch{}
+      try{catalog=await allRows('service_catalog');catalogAvailable=true;try{await api('service_catalog','GET',null,'?select=color_required&limit=1');catalogColorRequiredAvailable=true;}catch{}}catch{}
       try{colors=await allRows('color_catalog','code');colorsAvailable=true;}catch{}
       try{districts=await allRows('district_catalog','name');districtCatalogAvailable=true;}catch{}
       try{kinds=await allRows('church_kind_catalog','name');kindCatalogAvailable=true;}catch{}
@@ -575,7 +580,7 @@ async function loadCloud(){
       try{blessings=await allRows('schedule_blessings','year,month');blessingsAvailable=true;}catch{}
       try{await api('schedule_entries','GET',null,'?select=characteristics&limit=1');characteristicsReady=true;}catch{}
       try{await api('rules','GET',null,'?select=color,wine&limit=1');rulesExtrasPresent=true;}catch{rulesExtrasPresent=false;}
-      data={churches,rules,entries,catalog:catalog.length?catalog:structuredClone(DEFAULT_CATALOG),colors:colors.length?colors:structuredClone(DEFAULT_COLORS),districts:districts.length?districts:structuredClone(DEFAULT_DISTRICTS),kinds:kinds.length?kinds:structuredClone(DEFAULT_CHURCH_KINDS),quotaCategories:quotaCategories.length?quotaCategories:structuredClone(DEFAULT_QUOTA_CATEGORIES),blessings,catalogAvailable,colorsAvailable,districtCatalogAvailable,kindCatalogAvailable,quotaCatalogAvailable,quotaCategoryAvailable,quotaSnapshotsAvailable,lastQuotaSnapshot,blessingsAvailable,characteristicsReady};
+      data={churches,rules,entries,catalog:catalog.length?catalog:structuredClone(DEFAULT_CATALOG),colors:colors.length?colors:structuredClone(DEFAULT_COLORS),districts:districts.length?districts:structuredClone(DEFAULT_DISTRICTS),kinds:kinds.length?kinds:structuredClone(DEFAULT_CHURCH_KINDS),quotaCategories:quotaCategories.length?quotaCategories:structuredClone(DEFAULT_QUOTA_CATEGORIES),blessings,catalogAvailable,catalogColorRequiredAvailable,colorsAvailable,districtCatalogAvailable,kindCatalogAvailable,quotaCatalogAvailable,quotaCategoryAvailable,quotaSnapshotsAvailable,lastQuotaSnapshot,blessingsAvailable,characteristicsReady};
       mode='supabase';cloudLoaded=true;cloudState='ready';applyCatalog();
       churchExtrasPresent=churches.length?['annual_quota','default_wine','state'].every(k=>Object.prototype.hasOwnProperty.call(churches[0],k)):true;
       await loadAudit();
@@ -1000,6 +1005,27 @@ function blessingPlaqueHtml(y,m){
   const w=auditWhen(b.blessed_at);
   return '<span class="bless-plaque" title="Благословено '+esc(w.date)+' в '+esc(w.time)+'">БЛАГОСЛОВЛЕНО '+esc(w.date)+'</span>';
 }
+function blessBlockerLine(b){
+  const raw=String(b.date||'');const date=/^\d{2}\.\d{2}\.\d{4}$/.test(raw)?raw:shortDate(raw);
+  const type=typeLabel(b.service_type)||b.service_type||'Служба';
+  if(b.reason==='church'){
+    const n=Number(b.candidates)||0;
+    return '<b>'+esc(date)+'</b> — надо выбрать храм'+(n>1?' (выбор из '+esc(n)+' храмов)':'')+'.<small> '+esc(type)+'</small>';
+  }
+  if(b.reason==='wine')return '<b>'+esc(date)+'</b> — '+esc(type)+': укажите вино больше 0.';
+  if(b.reason==='color')return '<b>'+esc(date)+'</b> — '+esc(type)+': укажите цвет облачения.';
+  return '<b>'+esc(date)+'</b> — '+esc(type)+': проверьте заполнение.';
+}
+function showBlessBlockers(blockers){
+  const lines=[...blockers].map(blessBlockerLine).map(html=>'<li>'+html+'</li>').join('');
+  confirmDialog.innerHTML='<div class="confirmbox"><h2>Благословение пока недоступно</h2>'+
+    '<p class="muted">'+esc(monthNames[month-1])+' '+esc(year)+'</p>'+
+    '<p>Перед благословением исправьте:</p>'+
+    '<ul class="bless-blockers">'+lines+'</ul>'+
+    '<p class="muted">Пустые строки без храма будут удалены только после успешного благословения.</p>'+
+    '<div class="confirmfoot"><button type="button" class="secondary" data-close-confirm>Понятно</button></div></div>';
+  confirmDialog.showModal();
+}
 async function openBlessDialog(){
   if(!can('bless'))return;
   if(!config.cloud||mode!=='supabase')return;
@@ -1009,6 +1035,11 @@ async function openBlessDialog(){
   }
   try{
     const preview=await api('rpc/bless_schedule_month','POST',{p_year:year,p_month:month,p_apply:false},'','return=representation',true);
+    if(!Array.isArray(preview.blockers)){
+      error('Сервер ещё не выполняет проверку благословения. Выполните 2026_blessing_validation.sql в Supabase SQL Editor.');
+      return;
+    }
+    if(preview.blockers.length){showBlessBlockers(preview.blockers);return;}
     const existing=blessingFor(year,month);
     confirmDialog.innerHTML='<div class="confirmbox"><h2>Благословение графика</h2>'+
       '<p class="muted">'+esc(monthNames[month-1])+' '+year+'</p>'+
@@ -1016,7 +1047,7 @@ async function openBlessDialog(){
       '<p>'+(existing?'Новых служб к подтверждению':'Всего служб подтверждается')+': <b>'+esc(preview.services??0)+'</b>. Из них выбор храма был в <b>'+esc(preview.choice??0)+'</b>.</p>'+
       (existing?'<p class="muted">Счётчик показывает только черновики и «На выбор»; уже подтверждённые службы сохраняются.</p>':'')+
       (preview.events?'<p class="muted">Мероприятий также будет подтверждено: '+esc(preview.events)+'.</p>':'')+
-      (preview.empty?'<p class="muted">Пустых строк будет удалено: '+esc(preview.empty)+'.</p>':'')+
+      (preview.empty?'<p class="muted">Пустых строк без храма будет удалено: '+esc(preview.empty)+'.</p>':'')+
       '<p class="muted">Все «Черновик» и «На выбор» станут «Подтверждено».</p>'+
       (existing?(existing.invalidated_at
         ?'<p class="muted">График был благословлён '+esc(auditWhen(existing.blessed_at).date)+', затем изменён '+esc(auditWhen(existing.invalidated_at).date)+'. Сейчас благословение не активно.</p>'
@@ -1754,19 +1785,25 @@ function editCatalog(id=null,kind='service'){
   if(!can('edit')&&!id)return;
   if(config.cloud&&!data.catalogAvailable&&can('edit')){error('Выполните 2026_service_catalog.sql — таблица service_catalog ещё не создана.');return;}
   const item=id?catalogAllRows().find(c=>c.id===id):null;
-  const current=item||{id:uid(),name:'',kind,sort_order:(catalogAllRows().reduce((m,c)=>Math.max(m,Number(c.sort_order)||0),0)+10),active:true};
+  const colorFlagAvailable=!config.cloud||data.catalogColorRequiredAvailable;
+  const current=item||{id:uid(),name:'',kind,sort_order:(catalogAllRows().reduce((m,c)=>Math.max(m,Number(c.sort_order)||0),0)+10),active:true,color_required:true};
   const displayName=current.kind==='characteristic'?current.name:typeLabel(current.name);
   const kindOptions=[['service','Служба'],['event','Мероприятие'],['characteristic','Характеристика']];
+  const colorRequiredField=current.kind==='characteristic'?'':(colorFlagAvailable?'<label class="sortline"><input type="checkbox" name="color_required" '+(catalogColorRequired(current)?'checked':'')+'> Цвет облачения обязателен</label>':'<p class="muted">Флаг «цвет обязателен» станет доступен после выполнения <code>2026_blessing_validation.sql</code>. До этого цвет считается обязательным для всех служб.</p>');
   openDialog(id?'Тип справочника':'Новый тип справочника',
     field('Название','name',displayName,'text','required')+
     selectField('Вид','kind',kindOptions.map(([k,v])=>option(k,v,current.kind)).join(''))+
     field('Время по умолчанию','default_time',current.default_time||'','time')+
     field('Порядок','sort_order',current.sort_order,'number','min="0" step="1"')+
     '<label class="sortline"><input type="checkbox" name="active" '+(current.active!==false?'checked':'')+'> Активен (показывать в выборе)</label>'+
+    colorRequiredField+
+    (current.kind==='characteristic'?'':'<p class="muted">Если флаг включён, при благословении месяца запись этого типа без цвета облачения не будет подтверждена.</p>')+
     '<p class="muted">Удаление или переименование не меняет уже сохранённые записи. Существующие записи сохранят прежнее значение.</p>');
   modal.querySelector('form').onsubmit=async ev=>{
     ev.preventDefault();const fd=new FormData(ev.target),f=Object.fromEntries(fd);
     const row={...current,name:String(f.name||'').trim(),kind:f.kind,default_time:String(f.default_time||'').slice(0,5),sort_order:Number(f.sort_order)||0,active:!!f.active};
+    if(colorFlagAvailable&&current.kind!=='characteristic')row.color_required=!!f.color_required;
+    else if(!colorFlagAvailable)delete row.color_required;
     if(!row.name){error('Укажите название.');return;}
     try{await saveCatalogItem(row,!id);modal.close();toast(id?'Тип обновлён':'Тип добавлен');}catch(e){error(e);}
   };
@@ -1782,11 +1819,12 @@ async function saveCatalogItem(row,isNew){
   const name=row.kind==='characteristic'?String(row.name||'').trim():normalizeServiceType(String(row.name||'').trim());
   if(!name)throw Error('Укажите название.');
   const clean={id:row.id,name,kind:row.kind,default_time:String(row.default_time||'').slice(0,5),sort_order:Number(row.sort_order)||0,active:row.active!==false};
+  if(!config.cloud||data.catalogColorRequiredAvailable)clean.color_required=row.color_required!==false;
   if(catalogAllRows().some(c=>c.id!==clean.id&&c.kind===clean.kind&&String(c.name||'').toLowerCase()===clean.name.toLowerCase()))throw Error('Такой тип уже есть в справочнике.');
   if(config.cloud){
     await api('service_catalog','POST',[clean]);
     if(data.catalog.some(c=>c.id===clean.id))data.catalog=data.catalog.map(c=>c.id===clean.id?clean:c);else data.catalog.push(clean);
-    await logAudit([{section:AUDIT_SECTIONS.catalog,action:isNew?'создано':'изменено',entity_id:clean.id,entity_name:clean.name,detail:'Вид: '+auditValue('catalog','kind',clean.kind)+'; порядок: '+clean.sort_order+'; активен: '+(clean.active?'да':'нет'),changes:{}}]);
+    await logAudit([{section:AUDIT_SECTIONS.catalog,action:isNew?'создано':'изменено',entity_id:clean.id,entity_name:clean.name,detail:'Вид: '+auditValue('catalog','kind',clean.kind)+'; порядок: '+clean.sort_order+'; активен: '+(clean.active?'да':'нет')+(clean.color_required===false?'; цвет не обязателен':'; цвет обязателен'),changes:{}}]);
   }else{
     if(data.catalog.some(c=>c.id===clean.id))data.catalog=data.catalog.map(c=>c.id===clean.id?clean:c);else data.catalog.push(clean);
     try{localStorage.setItem(storageKey,JSON.stringify(data));}catch{}
@@ -1827,21 +1865,23 @@ function catalogNameButton(attr,id,label,sub=''){
 function catalogServiceCard(canEdit){
   const rows=catalogAllRows().filter(c=>c.kind==='service');
   const notice=config.cloud&&!data.catalogAvailable?'<div class="cat-warning"><b>Справочник служб пока не активен.</b> Таблицы <code>service_catalog</code> ещё нет. Выполните <code>2026_service_catalog.sql</code> в Supabase SQL Editor.</div>':'';
+  const colorNotice=config.cloud&&!data.catalogColorRequiredAvailable?'<div class="cat-warning"><b>Флаг «цвет обязателен» пока не активен.</b> Выполните <code>2026_blessing_validation.sql</code> — до этого флаг считается включённым для всех служб.</div>':'';
   const actions=canEdit?button('new-catalog-service','+ Служба'):'';
-  const body=rows.length?'<div class="tablewrap"><table class="catalog-table"><thead><tr><th>Служба</th><th>Время</th><th>Порядок</th><th>Статус</th></tr></thead><tbody>'+rows.map(c=>'<tr><td>'+catalogNameButton('data-catalog',c.id,typeLabel(c.name))+'</td><td class="cat-time">'+esc(c.default_time||'—')+'</td><td class="cat-order">'+esc(c.sort_order??0)+'</td><td>'+catalogStatus(c.active)+'</td></tr>').join('')+'</tbody></table></div>':catalogEmpty('Служб пока нет.');
-  return catalogCard('Службы','Типы для поля «Служба»: название, время по умолчанию и порядок.',actions,notice+body);
+  const body=rows.length?'<div class="tablewrap"><table class="catalog-table"><thead><tr><th>Служба</th><th>Время</th><th>Цвет обл.</th><th>Порядок</th><th>Статус</th></tr></thead><tbody>'+rows.map(c=>'<tr><td>'+catalogNameButton('data-catalog',c.id,typeLabel(c.name))+'</td><td class="cat-time">'+esc(c.default_time||'—')+'</td><td>'+catalogColorRequiredCell(c)+'</td><td class="cat-order">'+esc(c.sort_order??0)+'</td><td>'+catalogStatus(c.active)+'</td></tr>').join('')+'</tbody></table></div>':catalogEmpty('Служб пока нет.');
+  return catalogCard('Службы','Типы для поля «Служба»: название, время по умолчанию, обязательность цвета и порядок.',actions,notice+colorNotice+body);
 }
 function catalogEventTypesCard(canEdit){
   const rows=catalogAllRows().filter(c=>c.kind==='event');
   const names=new Set(rows.map(c=>c.name));
   const legacy=LEGACY_EVENT_TYPES.filter(t=>!names.has(t));
   const actions=canEdit?button('new-catalog-event','+ Тип мероприятия'):'';
+  const colorNotice=config.cloud&&!data.catalogColorRequiredAvailable?'<div class="cat-warning"><b>Флаг «цвет обязателен» пока не активен.</b> Выполните <code>2026_blessing_validation.sql</code> — до этого флаг считается включённым для всех типов.</div>':'';
   const html=[
-    ...rows.map(c=>'<tr><td>'+catalogNameButton('data-catalog',c.id,typeLabel(c.name))+'</td><td class="cat-time">'+esc(c.default_time||'—')+'</td><td class="cat-order">'+esc(c.sort_order??0)+'</td><td>'+catalogStatus(c.active)+'</td></tr>'),
-    ...legacy.map(t=>'<tr><td><span class="cat-legacy-name">'+esc(typeLabel(t))+'</span></td><td class="cat-time">—</td><td class="cat-order">—</td><td><span class="cat-status cat-legacy">архив</span></td></tr>')
+    ...rows.map(c=>'<tr><td>'+catalogNameButton('data-catalog',c.id,typeLabel(c.name))+'</td><td class="cat-time">'+esc(c.default_time||'—')+'</td><td>'+catalogColorRequiredCell(c)+'</td><td class="cat-order">'+esc(c.sort_order??0)+'</td><td>'+catalogStatus(c.active)+'</td></tr>'),
+    ...legacy.map(t=>'<tr><td><span class="cat-legacy-name">'+esc(typeLabel(t))+'</span></td><td class="cat-time">—</td><td class="cat-order">—</td><td>—</td><td><span class="cat-status cat-legacy">архив</span></td></tr>')
   ].join('');
-  const body=html?'<div class="tablewrap"><table class="catalog-table"><thead><tr><th>Тип мероприятия</th><th>Время</th><th>Порядок</th><th>Статус</th></tr></thead><tbody>'+html+'</tbody></table></div>':catalogEmpty('Типов мероприятий пока нет.');
-  return catalogCard('Типы мероприятий','Названия для поля «Служба» при создании мероприятия, включая старые типы из архива. Сами мероприятия — в таблице ниже.',actions,body);
+  const body=html?'<div class="tablewrap"><table class="catalog-table"><thead><tr><th>Тип мероприятия</th><th>Время</th><th>Цвет обл.</th><th>Порядок</th><th>Статус</th></tr></thead><tbody>'+html+'</tbody></table></div>':catalogEmpty('Типов мероприятий пока нет.');
+  return catalogCard('Типы мероприятий','Названия для поля «Служба» при создании мероприятия, включая старые типы из архива. Цвет облачения можно отключить для отдельных типов. Сами мероприятия — в таблице ниже.',actions,colorNotice+body);
 }
 function catalogEventsCard(){
   const rows=data.entries.filter(e=>isEventType(e.service_type)).sort((a,b)=>(a.date||'').localeCompare(b.date||'')||(a.time||'').localeCompare(b.time||''));
