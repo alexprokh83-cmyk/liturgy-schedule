@@ -65,6 +65,7 @@ let sidebarCollapsed=false;
 let scheduleSearch='', saveState='saved', undoDeleteState=null, toastAction=null;
 let churchCombo=null, churchComboAnchor=null;
 let hiddenDays=new Set(), hiddenSuggestions=new Set();
+try{const days=JSON.parse(localStorage.getItem('liturgy-hidden-days-v1')||'[]'),sugs=JSON.parse(localStorage.getItem('liturgy-hidden-suggestions-v1')||'[]');if(Array.isArray(days))hiddenDays=new Set(days.filter(Boolean));if(Array.isArray(sugs))hiddenSuggestions=new Set(sugs.filter(Boolean));}catch{}
 try{sidebarCollapsed=localStorage.getItem('liturgy-sidebar-collapsed')==='1';}catch{}
 try{if(window.matchMedia('(max-width:1400px)').matches)sidebarCollapsed=true;}catch{}
 try{const saved=Number(localStorage.getItem('liturgy-warning-days-v2'));if(Number.isFinite(saved)&&saved>=1&&saved<=365)warningDays=Math.round(saved);}catch{}
@@ -708,6 +709,25 @@ function daysOfMonth(y,m){
   return Array.from({length:count},(_,i)=>y+'-'+String(m).padStart(2,'0')+'-'+String(i+1).padStart(2,'0'));
 }
 function monthDays(){return daysOfMonth(year,month);}
+function saveHiddenSchedule(){
+  try{
+    localStorage.setItem('liturgy-hidden-days-v1',JSON.stringify([...hiddenDays]));
+    localStorage.setItem('liturgy-hidden-suggestions-v1',JSON.stringify([...hiddenSuggestions]));
+  }catch{}
+}
+function noChurchRuleSuggestions(entries=data.entries){
+  return monthSuggestions(entries).filter(s=>!isEventType(s.service_type)&&!s.church_id);
+}
+function visibleEmptyDays(entries=rowsForMonth(),suggestions=monthSuggestions()){
+  const dates=new Set([...entries.map(e=>e.date),...suggestions.map(s=>s.date)]);
+  return monthDays().filter(date=>!dates.has(date)&&!hiddenDays.has(date));
+}
+function hiddenScheduleRowsCount(){
+  const prefix=monthPrefix();
+  const hiddenDaysCount=[...hiddenDays].filter(date=>date.startsWith(prefix)).length;
+  const hiddenSuggestionsCount=monthSuggestions(data.entries,true).filter(s=>hiddenSuggestions.has(s.id)).length;
+  return hiddenDaysCount+hiddenSuggestionsCount;
+}
 function rulesOnDate(date){
   const y=Number(date.slice(0,4));
   return data.rules.filter(r=>{
@@ -1130,10 +1150,15 @@ function schedule(){
   const rows=rowsForMonth();
   const unresolved=rows.filter(e=>!isEventType(e.service_type)&&!e.church_id&&e.status!=='cancelled').length;
   const emptyRows=rows.filter(scheduleEntryWithoutChurch);
+  const emptySuggestions=noChurchRuleSuggestions();
+  const emptyDays=visibleEmptyDays(rows);
+  const emptyTotal=(emptyRows.length||emptySuggestions.length)?emptyRows.length+emptySuggestions.length+emptyDays.length:0;
+  const hiddenCount=hiddenScheduleRowsCount();
   const problemRows=blessingFor(year,month)?rows.filter(e=>e.status!=='cancelled'&&entryProblems(e).length).length:0;
   const confirmed=rows.filter(e=>e.status==='confirmed').length;
   const actions=(scheduleEditing()?'<button class="secondary addbutton" data-action="new" title="Добавить одну запись вручную">+ Запись</button>':'')+
-    (scheduleEditing()&&emptyRows.length?'<button class="secondary" data-action="delete-empty" title="Удалить все служебные строки без храма, включая «На выбор». Подсказки правил и пустые дни остаются.">Удалить пустые строки ('+emptyRows.length+')</button>':'')+
+    (scheduleEditing()&&emptyTotal?'<button class="secondary" data-action="delete-empty" title="Удалить служебные записи без храма, скрыть подсказки без храма и пустые дни. Восстановить скрытые строки можно кнопкой «Показать скрытые».">Удалить пустые строки ('+emptyTotal+')</button>':'')+
+    (hiddenCount?'<button class="secondary" data-action="show-hidden" title="Вернуть скрытые подсказки правил и пустые дни текущего месяца">Показать скрытые ('+hiddenCount+')</button>':'')+
     (config.cloud&&can('calendar')?'<button class="secondary" data-action="calendar-refresh" title="Заново загрузить справочный календарь выбранного месяца из базы. График и правила не меняются.">Перечитать календарь</button>':'')+
     (can('generate')&&scheduleEditing()?'<button class="primary" data-action="generate" title="Откроет выбор: добавить только недостающие строки или перезаполнить месяц с нуля. Сразу ничего не удаляется.">Сформировать месяц…</button>':'')+
     '<button class="secondary" data-nav="print" title="Печать только подтверждённых записей">Печать / PDF</button>'+
@@ -1153,7 +1178,8 @@ function schedule(){
     '<input id="schedule-search" type="search" placeholder="Поиск храма, службы, праздника..." value="'+esc(scheduleSearch)+'" aria-label="Поиск по графику"></div>'+
     '<details class="schedule-help"><summary>Что делают кнопки?</summary><div class="schedule-help-body">'+
     '<span><b>+ Запись</b> — добавить одну запись вручную.</span>'+
-    (scheduleEditing()&&emptyRows.length?'<span><b>Удалить пустые строки</b> — удалить все служебные строки без храма за месяц одним действием, включая «На выбор»; подсказки правил и пустые дни остаются.</span>':'')+
+    (scheduleEditing()&&emptyTotal?'<span><b>Удалить пустые строки</b> — удалить служебные записи без храма (включая «На выбор»), а подсказки без храма и пустые дни скрыть; вернуть скрытые можно кнопкой «Показать скрытые».</span>':'')+
+    (hiddenCount?'<span><b>Показать скрытые</b> — вернуть скрытые подсказки правил и пустые дни текущего месяца.</span>':'')+
     '<span><b>+ на дате</b> — быстро выбрать тип новой записи.</span>'+
     (config.cloud&&can('calendar')?'<span><b>Перечитать календарь</b> — заново загрузить справочный календарь месяца из базы; график не меняется.</span>':'')+
     (can('generate')?'<span><b>Сформировать месяц…</b> — откроет выбор: добавить недостающие, перезаполнить с нуля или перенести службы из прошлого года; сразу ничего не удаляется.</span>':'')+
@@ -2969,7 +2995,7 @@ async function copyPreviousMonth(){
   const plan=buildPreviousYearCopy();
   if(!plan.entries.length)return toast('Для переноса из '+plan.sourceYear+' года нет подходящих строк.');
   const next=clone();next.entries.push(...plan.entries);
-  hiddenSuggestions.clear();hiddenDays.clear();
+  hiddenSuggestions.clear();hiddenDays.clear();saveHiddenSchedule();
   await commit(next,{section:'График',action:'заполнено по прошлому году',entity_name:monthNames[month-1]+' '+year,detail:'Перенесено из '+plan.sourceYear+': '+plan.entries.length+' строк; пропущено: '+plan.skipped});
   toast('Перенесено из '+plan.sourceYear+' года строк: '+plan.entries.length);
 }
@@ -2982,7 +3008,7 @@ async function generateMonth(replace){
   const next=clone();
   if(replace)next.entries=next.entries.filter(e=>!e.date.startsWith(prefix));
   next.entries.push(...fresh);
-  hiddenSuggestions.clear();hiddenDays.clear();
+  hiddenSuggestions.clear();hiddenDays.clear();saveHiddenSchedule();
   await commit(next,{section:'График',action:replace?'перезаполнено':'сформировано',entity_name:monthNames[month-1]+' '+year,detail:(replace?'Перезаполнено':'Добавлено')+' строк: '+fresh.length});
   toast(replace?'Месяц перезаполнен. Строк: '+fresh.length:'Добавлено строк: '+fresh.length);
 }
@@ -3028,15 +3054,39 @@ async function deleteEntry(id,opts={}){
     }
   }catch(err){error(err);}
 }
+function restoreHiddenScheduleRows(){
+  const prefix=monthPrefix();
+  try{for(const s of generatedForMonth(year,month,data.entries))hiddenSuggestions.delete(s.id);}catch{}
+  for(const date of [...hiddenDays])if(date.startsWith(prefix))hiddenDays.delete(date);
+  saveHiddenSchedule();
+  render();
+  toast('Скрытые строки возвращены');
+}
 async function deleteEmptyRows(){
   if(!scheduleEditing())return;
-  const empty=rowsForMonth().filter(scheduleEntryWithoutChurch);
-  if(!empty.length){toast('Служебных строк без храма нет');return;}
-  const n=empty.length;
-  if(!confirm('Удалить '+n+' '+statsRu(n,'служебную строку','служебные строки','служебных строк')+' без храма за '+monthNames[month-1]+' '+year+'? В том числе строки «На выбор». Подсказки правил и пустые дни останутся. Это действие нельзя отменить.'))return;
-  const ids=new Set(empty.map(e=>e.id)),next=clone();
-  next.entries=next.entries.filter(e=>!ids.has(e.id)).map(e=>ids.has(e.parent_id)?{...e,parent_id:null}:e);
-  try{await commit(next);toast('Удалено строк без храма: '+n);}catch(err){error(err);}
+  const entries=rowsForMonth().filter(scheduleEntryWithoutChurch);
+  const suggestions=noChurchRuleSuggestions();
+  if(!entries.length&&!suggestions.length){toast('Пустых служебных строк без храма нет');return;}
+  const days=visibleEmptyDays();
+  const label=monthNames[month-1]+' '+year;
+  let message='Убрать пустые строки за '+label+'?';
+  if(entries.length)message+=' Служебных записей без храма: '+entries.length+' — будут удалены.';
+  if(suggestions.length||days.length)message+=' Подсказки без храма: '+suggestions.length+', пустых дней: '+days.length+' — будут скрыты.';
+  message+=' Удалённые записи восстановить нельзя; скрытые строки можно вернуть кнопкой «Показать скрытые».';
+  if(!confirm(message))return;
+  try{
+    if(entries.length){
+      const ids=new Set(entries.map(e=>e.id)),next=clone();
+      next.entries=next.entries.filter(e=>!ids.has(e.id)).map(e=>ids.has(e.parent_id)?{...e,parent_id:null}:e);
+      await commit(next);
+    }
+    for(const s of noChurchRuleSuggestions())hiddenSuggestions.add(s.id);
+    const dates=new Set([...rowsForMonth().map(e=>e.date),...monthSuggestions().map(s=>s.date)]);
+    for(const date of monthDays())if(!dates.has(date))hiddenDays.add(date);
+    saveHiddenSchedule();
+    render();
+    toast(entries.length?'Удалено записей без храма: '+entries.length+'. Пустые строки убраны':'Пустые строки скрыты');
+  }catch(err){error(err);}
 }
 function openHideConfirm(kind,id){
   const what=kind==='day'?'свободный день':'подсказку правила';
@@ -3050,6 +3100,7 @@ function openHideConfirm(kind,id){
 function hideSuggestion(id){
   if(!scheduleEditing())return;
   hiddenSuggestions.add(id);
+  saveHiddenSchedule();
   updateScheduleBody();
   undoDeleteState={kind:'suggestion',id};
   toast('Подсказка скрыта',{id:'undo-delete',label:'Отменить'});
@@ -3057,6 +3108,7 @@ function hideSuggestion(id){
 function hideEmptyDay(date){
   if(!scheduleEditing())return;
   hiddenDays.add(date);
+  saveHiddenSchedule();
   updateScheduleBody();
   undoDeleteState={kind:'day',id:date};
   toast('Свободный день скрыт',{id:'undo-delete',label:'Отменить'});
@@ -3066,10 +3118,10 @@ async function undoDelete(){
   if(!undoDeleteState)return;
   const state=undoDeleteState;undoDeleteState=null;
   if(state.kind==='suggestion'){
-    hiddenSuggestions.delete(state.id);updateScheduleBody();toast('Подсказка возвращена');return;
+    hiddenSuggestions.delete(state.id);saveHiddenSchedule();updateScheduleBody();toast('Подсказка возвращена');return;
   }
   if(state.kind==='day'){
-    hiddenDays.delete(state.id);updateScheduleBody();toast('Свободный день возвращён');return;
+    hiddenDays.delete(state.id);saveHiddenSchedule();updateScheduleBody();toast('Свободный день возвращён');return;
   }
   const next=clone();
   if(state.entry&&!next.entries.some(e=>e.id===state.entry.id))next.entries.push(state.entry);
@@ -3248,6 +3300,7 @@ async function doAction(action){
   if(action==='reload')return location.reload();
   if(action==='new')return editEntry();
   if(action==='delete-empty')return deleteEmptyRows();
+  if(action==='show-hidden')return restoreHiddenScheduleRows();
   if(action==='new-church')return editChurch();
   if(action==='new-rule')return editRule();
   if(action==='new-catalog-service')return editCatalog(null,'service');
