@@ -857,11 +857,13 @@ function openColorCombo(input){
   panel.innerHTML='<div class="color-combo-list">'+html+'</div>';
   (input.closest('dialog')||document.body).appendChild(panel);
   colorCombo={input,panel};colorComboAnchor=input;input.setAttribute('aria-expanded','true');
-  const rect=input.getBoundingClientRect(),width=Math.min(220,window.innerWidth-24);
+  const rect=input.getBoundingClientRect(),width=Math.min(220,window.innerWidth-24),margin=12,gap=6;
   panel.style.width=width+'px';
-  panel.style.left=Math.max(12,Math.min(rect.left,window.innerWidth-width-12))+'px';
-  panel.style.top='0px';
-  const h=panel.offsetHeight,below=rect.bottom+6,top=below+h>window.innerHeight-12?Math.max(12,rect.top-h-6):below;
+  panel.style.left=Math.max(margin,Math.min(rect.left,window.innerWidth-width-margin))+'px';
+  const spaceBelow=Math.max(0,window.innerHeight-rect.bottom-gap-margin),spaceAbove=Math.max(0,rect.top-gap-margin);
+  const openBelow=spaceBelow>=spaceAbove;
+  panel.style.maxHeight=Math.max(120,Math.min(340,openBelow?spaceBelow:spaceAbove))+'px';
+  const h=panel.offsetHeight,top=openBelow?rect.bottom+gap:Math.max(margin,rect.top-gap-h);
   panel.style.top=top+'px';
 }
 function closeColorCombo(){
@@ -1001,7 +1003,7 @@ function entryRow(e,dateHtml='',calendarHtml=''){
   const sun=weekday(e.date)==='воскресенье',event=isEventType(e.service_type),edit=scheduleEditing();
   const gaps=showProblemHighlights()?entryProblems(e):[];
   const cls=[sun?'sunday':'',event?'event-row':'',gaps.length?'problem-row':''].filter(Boolean).join(' ');
-  return '<tr class="'+cls+'"'+(gaps.length?' title="'+esc('Пропуски: '+gaps.join('; '))+'"':'')+'>'+calendarHtml+dateHtml+'<td class="timecell">'+(edit?'<button type="button" class="timebutton" data-edit="'+esc(e.id)+'" title="Изменить запись">'+esc(e.time)+'</button>':'<span class="timebutton">'+esc(e.time)+'</span>')+'</td>'+serviceCell(e)+
+  return '<tr class="'+cls+'"'+(gaps.length?' title="'+esc('Пропуски: '+gaps.join('; '))+'"':'')+'>'+calendarHtml+dateHtml+'<td class="timecell">'+(gaps.length?'<span class="problem-flag" title="'+esc('Пропуски: '+gaps.join('; '))+'" aria-label="Есть пропуски">!</span>':'')+(edit?'<button type="button" class="timebutton" data-edit="'+esc(e.id)+'" title="Изменить запись">'+esc(e.time)+'</button>':'<span class="timebutton">'+esc(e.time)+'</span>')+'</td>'+serviceCell(e)+
     (event?eventChurchCell(e,!edit):entryChurchCell(e,!edit))+
     '<td class="colorcell">'+(event?'<span class="muted">—</span>':edit?colorInput(e):'<span>'+esc(e.color||'—')+'</span>')+'</td><td class="winecell">'+(event?'<span class="muted">—</span>':edit?wineInput(e):'<span>'+esc(e.wine)+'</span>')+'</td>'+
     readingCell(e,!edit)+'<td class="statuscell">'+statusSelect(e)+'</td>'+(edit?rowDeleteCell(e):'')+'</tr>';
@@ -1202,7 +1204,7 @@ function schedule(){
     html+='<div class="notice warn"><b>Прошлый период доступен только для просмотра.</b> '+(rebless?'График изменён после благословения — архиерей может переблагословить месяц. ':'')+'Изменять прошлые месяцы и годы может только администратор.</div>';
   }
   if(config.cloud&&mode==='supabase'&&!data.blessingsAvailable)html+='<div class="notice warn"><b>Благословение графика пока не подключено.</b> Выполните <code>2026_blessing.sql</code> в Supabase SQL Editor — после этого появится кнопка архиерея и отметка о благословении.</div>';
-  if(problemRows)html+='<div class="notice danger"><b>Проблемные строки выделены красным ('+problemRows+').</b> Проверьте пропуски: не назначен храм, не указан цвет облачения по флагу, вино для Литургии.</div>';
+  if(problemRows)html+='<div class="notice danger"><b>Проблемные строки отмечены красным и значком «!» ('+problemRows+').</b> Воскресные строки остаются бледно-розовыми. Проверьте пропуски: не назначен храм, не указан цвет облачения по флагу, вино для Литургии.</div>';
   html+='<div class="schedule-tools"><div class="schedule-toolbar"><div class="schedfilters">'+scheduleFilters()+'</div><div class="kpirow">'+
     kpiChip('Записей в месяце',rows.length)+kpiChip('Без назначения',unresolved,'warn')+kpiChip('Подтверждено',confirmed,'ok')+'</div></div>'+
     '<div class="schedule-toolbar sub"><div class="legend"><span><i class="lg-sunday"></i>воскресенье</span><span><i class="lg-event"></i>событие / мероприятие</span><span><i class="lg-empty"></i>свободный день</span></div>'+

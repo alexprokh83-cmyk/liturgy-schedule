@@ -570,9 +570,10 @@ tr.sunday .datecell small{font-weight:700}
 .schedule-table tr.event-row:hover{background:#FFF2CF}
 .schedule-table tr.event-row td.datecell,.schedule-table tr.event-row td.calendar-daycell{background:#FFF8E6}
 .schedule-table tr.sunday td.datecell,.schedule-table tr.sunday td.calendar-daycell{background:#FFF2F5}
-.schedule-table tr.problem-row td{background:#FFF1F1!important}
-.schedule-table tr.problem-row:hover td{background:#FFE5E5!important}
-.schedule-table tr.problem-row td:first-child{box-shadow:inset 4px 0 0 #D92D20}
+.schedule-table tr.problem-row td{background:#FFE2DF!important}
+.schedule-table tr.problem-row:hover td{background:#FFD4CF!important}
+.schedule-table tr.problem-row td:first-child{box-shadow:inset 5px 0 0 #C81E1E}
+.problem-flag{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-right:6px;border-radius:50%;background:#C81E1E;color:#fff;font-size:12px;font-weight:850;line-height:1;vertical-align:middle;box-shadow:0 1px 3px #C81E1E55}
 .schedule-table tr.rule-ghost td.datecell,.schedule-table tr.rule-ghost td.calendar-daycell{background:#FAFCFF}
 .schedule-table tr.empty-day td.datecell,.schedule-table tr.empty-day td.calendar-daycell{background:#FCFDFF}
 .schedule-table tbody tr.sunday{background:#FFF2F5}
