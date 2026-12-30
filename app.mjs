@@ -164,9 +164,18 @@ function stateLabel(c){return CHURCH_STATUSES[churchState(c)];}
 function stateBadge(c){const s=churchState(c);return '<span class="state-badge state-'+s+'">'+esc(CHURCH_STATUSES[s])+'</span>';}
 function entryDate(){return modal.querySelector('[name="date"]')?.value||monthPrefix()+'-01';}
 function statsFor(c,date){return stats(c.id,data.entries,Number(date.slice(0,4))||year,today);}
-function warningText(w){if(!w)return '';const what=w.kind==='rule'?'обязательная служба':'запланированная служба';return 'Через '+w.days+' дн. '+what+' ('+shortDate(w.date)+')';}
-function warningCompact(w){return '⚠ '+w.days+' дн. ('+shortDate(w.date).slice(0,5)+')';}
+function warningText(w){if(!w)return '';const what=w.kind==='rule'?'обязательная служба по правилу':'служба уже назначена';return 'Через '+w.days+' дн. '+what+' ('+shortDate(w.date)+')';}
 function upcomingFor(c,date,excludeId=editing?.id||null){return upcomingMandatoryService(c.id,date,warningDays,data.rules,data.entries,excludeId);}
+function churchOptionInner(c,date,excludeId=null){
+  const y=Number((date||'').slice(0,4))||year;
+  const s=statsFor(c,date),exhausted=quotaExhausted(c,s.count),w=upcomingFor(c,date,excludeId);
+  const status=churchState(c)!=='active'?' '+stateBadge(c):'';
+  const address=String(c.address||'').trim();
+  return '<span class="combo-option-name">'+esc(c.name)+status+'</span>'+
+    (address?'<small class="combo-option-address">'+esc(address)+'</small>':'')+
+    '<small class="combo-option-quota">Квота: '+esc(quotaText(c,s.count,y))+(exhausted?' · квота исчерпана':'')+' · последняя: '+esc(lastLabel(s.last))+'</small>'+
+    (w?'<small class="combo-option-alert" title="'+(w.feast?esc(w.feast):'')+'">⚠ '+esc(warningText(w))+'</small>':'');
+}
 function candidateLabel(c){
   const status=churchState(c)==='active'?'':' · '+CHURCH_STATUSES[churchState(c)];
   return c.name+status;
@@ -1784,9 +1793,8 @@ function drawCandidates(selected){
     if(!available.length)return '<div class="combo-none">Все храмы уже добавлены в кандидаты.</div>';
     const menu=available.map(c=>{
       const s=statsFor(c,date),exhausted=quotaExhausted(c,s.count),name=candidateLabel(c);
-      const label=name+' — '+quotaText(c,s.count,y)+(exhausted?' (квота исчерпана)':'')+' · последняя служба: '+lastLabel(s.last);
       const search=(c.name+' '+(c.address||'')+' '+(c.notes||'')).toLowerCase();
-      return '<button type="button" class="combo-option'+(exhausted?' exhausted':'')+'" data-select-option data-value="'+esc(c.id)+'" data-label="'+esc(name)+'" data-search="'+esc(search)+'" role="option"><span class="combo-option-name">'+esc(name)+'</span><small>'+esc(label)+'</small></button>';
+      return '<button type="button" class="combo-option'+(exhausted?' exhausted':'')+'" data-select-option data-value="'+esc(c.id)+'" data-label="'+esc(name)+'" data-search="'+esc(search)+'" role="option">'+churchOptionInner(c,date,editing?.id||null)+'</button>';
     }).join('');
     return searchSelectField({caption:'',name:'',selected:'',label:'Добавить кандидата…',menu,searchId:'modal-candidate-search'});
   })();
@@ -1813,9 +1821,8 @@ function drawChurchField(selected){
   const opts=list.map(c=>{
     const s=statsFor(c,date),exhausted=quotaExhausted(c,s.count);
     const name=candidateLabel(c);
-    const label=name+' — '+quotaText(c,s.count,y)+(exhausted?' (квота исчерпана)':'')+' · последняя служба: '+lastLabel(s.last);
     const search=(c.name+' '+(c.address||'')+' '+(c.notes||'')).toLowerCase();
-    return '<button type="button" class="combo-option'+(exhausted?' exhausted':'')+'" data-select-option data-value="'+esc(c.id)+'" data-label="'+esc(name)+'" data-search="'+esc(search)+'" role="option"><span class="combo-option-name">'+esc(name)+'</span><small>'+esc(label)+'</small></button>';
+    return '<button type="button" class="combo-option'+(exhausted?' exhausted':'')+'" data-select-option data-value="'+esc(c.id)+'" data-label="'+esc(name)+'" data-search="'+esc(search)+'" role="option">'+churchOptionInner(c,date,editing?.id||null)+'</button>';
   }).join('');
   const clear='<button type="button" class="combo-option combo-clear" data-select-option data-value="" data-label="Не назначен" data-search="не назначен" role="option"><span class="combo-option-name">Не назначен</span><small>Снять назначение</small></button>';
   modal.querySelector('#churchfield').innerHTML=searchSelectField({caption:'Назначенный храм',selected:selected||'',label:selectedChurch?candidateLabel(selectedChurch):'Не назначен',menu:clear+opts,searchId:'modal-church-search'});
@@ -2107,11 +2114,9 @@ function comboSections(entry,q,showAll){
   return listHtml;
 }
 function comboOption(c,entry,currentId){
-  const date=entry.date,s=statsFor(c,date),exhausted=quotaExhausted(c,s.count),w=upcomingFor(c,date,entry.id);
+  const date=entry.date,s=statsFor(c,date),exhausted=quotaExhausted(c,s.count);
   return '<button type="button" class="combo-option'+(exhausted?' exhausted':'')+(c.id===currentId?' selected':'')+'" data-combo-pick="'+esc(c.id)+'" role="option">'+
-    '<span class="combo-option-name">'+esc(c.name)+(churchState(c)!=='active'?' '+stateBadge(c):'')+'</span>'+
-    '<small>'+quotaText(c,s.count,Number(date.slice(0,4))||year)+(exhausted?' · квота исчерпана':'')+' · '+esc(lastLabel(s.last))+'</small>'+
-    (w?'<small class="combo-warning">'+esc(warningCompact(w))+'</small>':'')+'</button>';
+    churchOptionInner(c,date,entry.id)+'</button>';
 }
 function renderChurchCombo(){
   if(!churchCombo)return;

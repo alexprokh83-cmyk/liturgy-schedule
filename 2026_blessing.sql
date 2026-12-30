@@ -3,8 +3,9 @@
 -- Any later insert/update/delete in a blessed month marks the blessing as
 -- changed (invalidated_at); the bishop must bless that month again. The bishop
 -- can bless the current/future months, and can re-bless a previously blessed
--- past month after it was changed. A security definer RPC is used because the
--- bishop is read-only under RLS. Idempotent.
+-- past month after it was changed. Existing active blessings whose month still
+-- contains draft/choice entries are marked changed by this script. A security
+-- definer RPC is used because the bishop is read-only under RLS. Idempotent.
 begin;
 
 create table if not exists public.schedule_blessings (
@@ -214,6 +215,19 @@ drop trigger if exists schedule_entries_blessing_guard on public.schedule_entrie
 create trigger schedule_entries_blessing_guard
 after insert or update or delete on public.schedule_entries
 for each row execute function public.mark_blessing_changed();
+
+-- Repair old data: an active blessing whose month still contains draft/choice
+-- entries cannot represent the final confirmed list. Such rows are marked as
+-- changed and must be re-blessed.
+update public.schedule_blessings b
+set invalidated_at = now(), invalidated_by = null, invalidated_email = 'system: unconfirmed entries'
+where b.invalidated_at is null
+  and exists (
+    select 1 from public.schedule_entries e
+    where e.date >= make_date(b.year, b.month, 1)
+      and e.date < (make_date(b.year, b.month, 1) + interval '1 month')::date
+      and e.status in ('draft','choice')
+  );
 
 revoke all on function public.bless_schedule_month(integer, integer, boolean) from public;
 revoke all on function public.bless_schedule_month(integer, integer, boolean) from anon;
