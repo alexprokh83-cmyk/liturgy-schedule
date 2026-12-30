@@ -687,6 +687,11 @@ function rowsForMonth(){return data.entries.filter(e=>e.date.startsWith(monthPre
 function scheduleEntryWithoutChurch(e){
   return !isEventType(e.service_type)&&!e.church_id;
 }
+function scheduleEntryServerEmpty(e){
+  if(isEventType(e.service_type)||e.church_id)return false;
+  const needsChoice=(e.status==='draft'||e.status==='choice')&&(e.status==='choice'||(Array.isArray(e.candidates)&&e.candidates.length>=2));
+  return !needsChoice;
+}
 function colorRequiredForEntry(e){
   const kind=isEventType(e.service_type)?'event':'service';
   const row=catalogAllRows().find(c=>c.kind===kind&&normalizeServiceType(c.name)===normalizeServiceType(e.service_type));
@@ -1125,7 +1130,7 @@ function showBlessBlockers(blockers){
     '<p class="muted">'+esc(monthNames[month-1])+' '+esc(year)+'</p>'+
     '<p>Перед благословением исправьте:</p>'+
     '<ul class="bless-blockers">'+lines+'</ul>'+
-    '<p class="muted">Пустые строки без храма будут удалены только после успешного благословения.</p>'+
+    '<p class="muted">Пустые служебные строки без храма убираются автоматически; строки «На выбор» нужно назначить.</p>'+
     '<div class="confirmfoot"><button type="button" class="secondary" data-close-confirm>Понятно</button></div></div>';
   confirmDialog.showModal();
 }
@@ -1137,6 +1142,7 @@ async function openBlessDialog(){
     if(!previous?.invalidated_at){error(previous?'Прошлый месяц не изменялся после благословения.':'Прошлый месяц не был благословлён; первоначальное благословение прошлого месяца недоступно.');return;}
   }
   try{
+    await cleanEmptyRowsBeforeBless();
     const preview=await api('rpc/bless_schedule_month','POST',{p_year:year,p_month:month,p_apply:false},'','return=representation',true);
     if(!Array.isArray(preview.blockers)){
       error('Сервер ещё не выполняет проверку благословения. Выполните 2026_blessing_validation.sql в Supabase SQL Editor.');
@@ -3096,6 +3102,29 @@ function restoreHiddenScheduleRows(){
   render();
   toast('Скрытые строки возвращены');
 }
+async function removeNoChurchEntries(entries){
+  if(!entries.length)return 0;
+  const ids=new Set(entries.map(e=>e.id)),next=clone();
+  next.entries=next.entries.filter(e=>!ids.has(e.id)).map(e=>ids.has(e.parent_id)?{...e,parent_id:null}:e);
+  await commit(next);
+  return entries.length;
+}
+function hideNoChurchVisuals(){
+  for(const s of noChurchRuleSuggestions())hiddenSuggestions.add(s.id);
+  const dates=new Set([...rowsForMonth().map(e=>e.date),...monthSuggestions().map(s=>s.date)]);
+  for(const date of monthDays())if(!dates.has(date))hiddenDays.add(date);
+  saveHiddenSchedule();
+}
+async function cleanEmptyRowsBeforeBless(){
+  if(!scheduleEditing())return 0;
+  const rows=rowsForMonth();
+  if(!rows.length&&!noChurchRuleSuggestions().length)return 0;
+  const entries=rows.filter(scheduleEntryServerEmpty);
+  const removed=await removeNoChurchEntries(entries);
+  hideNoChurchVisuals();
+  render();
+  return removed;
+}
 async function deleteEmptyRows(){
   if(!scheduleEditing())return;
   const entries=rowsForMonth().filter(scheduleEntryWithoutChurch);
@@ -3109,17 +3138,10 @@ async function deleteEmptyRows(){
   message+=' Удалённые записи восстановить нельзя; скрытые строки можно вернуть кнопкой «Показать скрытые».';
   if(!confirm(message))return;
   try{
-    if(entries.length){
-      const ids=new Set(entries.map(e=>e.id)),next=clone();
-      next.entries=next.entries.filter(e=>!ids.has(e.id)).map(e=>ids.has(e.parent_id)?{...e,parent_id:null}:e);
-      await commit(next);
-    }
-    for(const s of noChurchRuleSuggestions())hiddenSuggestions.add(s.id);
-    const dates=new Set([...rowsForMonth().map(e=>e.date),...monthSuggestions().map(s=>s.date)]);
-    for(const date of monthDays())if(!dates.has(date))hiddenDays.add(date);
-    saveHiddenSchedule();
+    const removed=await removeNoChurchEntries(entries);
+    hideNoChurchVisuals();
     render();
-    toast(entries.length?'Удалено записей без храма: '+entries.length+'. Пустые строки убраны':'Пустые строки скрыты');
+    toast(removed?'Удалено записей без храма: '+removed+'. Пустые строки убраны':'Пустые строки скрыты');
   }catch(err){error(err);}
 }
 function openHideConfirm(kind,id){
