@@ -301,6 +301,7 @@ option.exhausted{color:#9A9FA2}
 .legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
 .legend .lg-sunday{background:#FFE2E9;border:1px solid #E8B1BE}
 .stats-filter-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px}
+.stats-reset{align-self:end;justify-self:start;padding:8px 11px;font-size:12px;line-height:1.1;border-radius:9px;min-height:36px}
 .quota-note{font-size:12px;line-height:1.45;margin:0 0 12px}
 .quota-admin{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:0 0 12px;padding:11px 14px;border:1px solid #D9E5F4;border-radius:12px;background:linear-gradient(135deg,#F7FAFF,#EEF5FF)}
 .quota-admin-text{display:flex;flex-direction:column;gap:3px;min-width:260px}
@@ -321,6 +322,9 @@ option.exhausted{color:#9A9FA2}
 .stats-table tr.stats-group td{font-weight:750;background:#F6FAFF}
 .stats-table tr.stats-total td{font-weight:800;background:#EDF5FF;border-top:2px solid #BBD4F2}
 .stats-table tr.stats-unassigned td{background:#FFF8E8;color:#8A5A00}
+.stats-table tr.stats-child td.stats-label{padding-left:28px;font-weight:500;color:#3D5674}
+.quota-year-settings .quota-admin-actions{margin:12px 0 10px}
+.quota-snapshot-line{font-size:12px;margin:6px 0 8px}
 .legend .lg-rule{background:#EDF4FF;border:1px solid #B9D2F2}
 .legend .lg-empty{background:#F4F7FB;border:1px solid #DCE5F0}
 tr.rule-ghost{background:#FAFCFF}
@@ -587,12 +591,16 @@ tr.sunday .datecell small{font-weight:700}
 @page{size:A4 landscape;margin:10mm}
 @media print{
   body{background:#fff;color:#000;font-family:Arial,sans-serif}
-  aside,.topbar,.pagehead,.filters,dialog,#toast,.authpage,.sidefoot,.printcalendar-toggle{display:none!important}
+  aside,.topbar,.pagehead,.filters,.stats-filters,.stats-kpis,.rebless-banner,.stats-table-head .pill,dialog,#toast,.authpage,.sidefoot,.printcalendar-toggle{display:none!important}
   .layout,main,.panel,.printarea,.tablewrap{display:block!important;width:100%!important;max-width:none!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;overflow:visible!important;background:#fff!important;box-shadow:none!important}
+  .stats-filters.panel{display:none!important}
   .printhead{margin-bottom:2mm}.printcrest{height:16mm}.printtitle{font-size:8pt}
   .printarea h2{font-size:16pt;margin:0 0 3mm}.printarea>p{font-size:11pt;margin:0 0 4mm}
   .printhead-left .printcrest{height:10mm}
   .printhead-left h2{font-size:16pt;margin:0;text-align:left}
   table{font-size:8.5pt;table-layout:auto}th,td{border:1px solid #777;padding:2mm;color:#000;background:#fff;text-transform:none;letter-spacing:0}
   thead{display:table-header-group}tr{break-inside:avoid}
+  .stats-table-head{padding:0;margin:0 0 2mm;border:0}
+  .stats-table th,.stats-table td{font-size:7.5pt;padding:1.2mm}
+  .stats-table tr.stats-child td.stats-label{padding-left:28px}
 }

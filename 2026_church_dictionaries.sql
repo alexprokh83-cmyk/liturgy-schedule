@@ -1,5 +1,6 @@
 -- Dictionaries for church cards: deaneries (благочиния) and object types.
--- Also stores the default annual quota for each object type (default_quota).
+-- The historical default_quota column is retained for compatibility; quota
+-- categories and their values live in 2026_quota_categories.sql.
 -- Run in Supabase SQL Editor. Idempotent.
 begin;
 

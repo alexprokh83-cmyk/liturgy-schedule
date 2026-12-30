@@ -21,6 +21,8 @@ const specs=[
   ['color_catalog','code'],
   ['district_catalog','name'],
   ['church_kind_catalog','name'],
+  ['quota_category_catalog','category'],
+  ['quota_snapshots','id'],
   ['schedule_blessings','year,month'],
   ['calendar_reference','ref_date,calendar_style'],
   ['audit_log','id']

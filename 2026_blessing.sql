@@ -5,7 +5,8 @@
 -- can bless the current/future months, and can re-bless a previously blessed
 -- past month after it was changed. Existing active blessings whose month still
 -- contains draft/choice entries are marked changed by this script. A security
--- definer RPC is used because the bishop is read-only under RLS. Idempotent.
+-- definer RPC is used because schedule_blessings is not directly writable by
+-- the bishop; the bishop itself may edit schedule entries. Idempotent.
 begin;
 
 create table if not exists public.schedule_blessings (
@@ -192,9 +193,8 @@ as $$
 declare
   v_email text := lower(coalesce(auth.jwt() ->> 'email',''));
 begin
-  if v_email = 'arhierey.zp@ukr.net' then
-    return coalesce(new, old);
-  end if;
+  -- The bishop can edit schedule entries too. During bless_schedule_month the
+  -- RPC re-inserts the blessing row after these triggers, clearing invalidation.
   if tg_op in ('UPDATE','DELETE') and old.date is not null then
     update public.schedule_blessings
       set invalidated_at = now(), invalidated_by = auth.uid(), invalidated_email = v_email

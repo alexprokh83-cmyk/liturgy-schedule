@@ -44,6 +44,13 @@ export const DEFAULT_CHURCH_KINDS = [
   {name:'Храм (строящийся)',sort_order:90,active:true},
   {name:'Памятный знак',sort_order:100,active:true}
 ];
+export const DEFAULT_QUOTA_CATEGORIES = [
+  {category:1,quota:15,active:true},
+  {category:2,quota:10,active:true},
+  {category:3,quota:3,active:true},
+  {category:4,quota:1,active:true},
+  {category:5,quota:0,active:true}
+];
 export const DEFAULT_CATALOG = [
   {id:'svc-liturgy',name:LITURGY,kind:'service',sort_order:10,active:true,default_time:'09:00'},
   {id:'svc-vigil',name:VIGIL,kind:'service',sort_order:20,active:true,default_time:'16:00'},

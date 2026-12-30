@@ -38,6 +38,21 @@ if(calendarCheck.error?.code==='PGRST205'||/calendar_reference/i.test(calendarCh
 else if(calendarCheck.error)console.log('INFO calendar_reference: '+calendarCheck.error.message);
 else console.log('OK  calendar_reference: таблица доступна');
 
+const quotaCategoryCheck=await supabase.from('churches').select('quota_category').limit(1);
+if(quotaCategoryCheck.error?.code==='42703')console.log('INFO quota_category: колонки ещё нет — выполните 2026_quota_categories.sql');
+else if(quotaCategoryCheck.error)console.log('INFO quota_category: '+quotaCategoryCheck.error.message);
+else console.log('OK  quota_category: колонка доступна');
+
+const quotaCatalogCheck=await supabase.from('quota_category_catalog').select('category,quota').order('category');
+if(quotaCatalogCheck.error?.code==='PGRST205'||/quota_category_catalog/i.test(quotaCatalogCheck.error?.message||''))console.log('INFO quota_category_catalog: таблицы ещё нет — выполните 2026_quota_categories.sql');
+else if(quotaCatalogCheck.error)console.log('INFO quota_category_catalog: '+quotaCatalogCheck.error.message);
+else console.log('OK  quota_category_catalog: строк '+quotaCatalogCheck.data.length);
+
+const quotaSnapshotsCheck=await supabase.from('quota_snapshots').select('id').limit(1);
+if(quotaSnapshotsCheck.error?.code==='PGRST205'||/quota_snapshots/i.test(quotaSnapshotsCheck.error?.message||''))console.log('INFO quota_snapshots: таблицы ещё нет — выполните 2026_quota_categories.sql');
+else if(quotaSnapshotsCheck.error)console.log('INFO quota_snapshots: '+quotaSnapshotsCheck.error.message);
+else console.log('OK  quota_snapshots: таблица доступна');
+
 const checks=[
   ['GET /rest/v1/churches (JWT)',()=>supabase.from('churches').select('id,name').order('id').limit(3)],
   ['GET /rest/v1/rules (JWT)',()=>supabase.from('rules').select('id,feast').order('id').limit(3)],
