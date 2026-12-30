@@ -686,10 +686,8 @@ function filters(){
     '</select></label><label>Год<input id="year" type="number" min="1900" max="2099" value="'+year+'"></label></div>';
 }
 function rowsForMonth(){return data.entries.filter(e=>e.date.startsWith(monthPrefix())).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));}
-function scheduleEntryIsEmpty(e){
-  if(isEventType(e.service_type)||e.church_id)return false;
-  const needsChoice=(e.status==='draft'||e.status==='choice')&&(e.status==='choice'||(Array.isArray(e.candidates)&&e.candidates.length>=2));
-  return !needsChoice;
+function scheduleEntryWithoutChurch(e){
+  return !isEventType(e.service_type)&&!e.church_id;
 }
 function colorRequiredForEntry(e){
   const kind=isEventType(e.service_type)?'event':'service';
@@ -1131,11 +1129,11 @@ function schedule(){
   if(config.cloud&&mode==='supabase'&&authSession&&!calendarMonthLoading&&(!calendarMonthLoaded||calendarMonthKey!==monthPrefix()))loadCalendarMonth();
   const rows=rowsForMonth();
   const unresolved=rows.filter(e=>!isEventType(e.service_type)&&!e.church_id&&e.status!=='cancelled').length;
-  const emptyRows=rows.filter(scheduleEntryIsEmpty);
+  const emptyRows=rows.filter(scheduleEntryWithoutChurch);
   const problemRows=blessingFor(year,month)?rows.filter(e=>e.status!=='cancelled'&&entryProblems(e).length).length:0;
   const confirmed=rows.filter(e=>e.status==='confirmed').length;
   const actions=(scheduleEditing()?'<button class="secondary addbutton" data-action="new" title="Добавить одну запись вручную">+ Запись</button>':'')+
-    (scheduleEditing()&&emptyRows.length?'<button class="secondary" data-action="delete-empty" title="Удалить все пустые служебные строки без храма за выбранный месяц">Удалить пустые строки ('+emptyRows.length+')</button>':'')+
+    (scheduleEditing()&&emptyRows.length?'<button class="secondary" data-action="delete-empty" title="Удалить все служебные строки без храма, включая «На выбор». Подсказки правил и пустые дни остаются.">Удалить пустые строки ('+emptyRows.length+')</button>':'')+
     (config.cloud&&can('calendar')?'<button class="secondary" data-action="calendar-refresh" title="Заново загрузить справочный календарь выбранного месяца из базы. График и правила не меняются.">Перечитать календарь</button>':'')+
     (can('generate')&&scheduleEditing()?'<button class="primary" data-action="generate" title="Откроет выбор: добавить только недостающие строки или перезаполнить месяц с нуля. Сразу ничего не удаляется.">Сформировать месяц…</button>':'')+
     '<button class="secondary" data-nav="print" title="Печать только подтверждённых записей">Печать / PDF</button>'+
@@ -1155,7 +1153,7 @@ function schedule(){
     '<input id="schedule-search" type="search" placeholder="Поиск храма, службы, праздника..." value="'+esc(scheduleSearch)+'" aria-label="Поиск по графику"></div>'+
     '<details class="schedule-help"><summary>Что делают кнопки?</summary><div class="schedule-help-body">'+
     '<span><b>+ Запись</b> — добавить одну запись вручную.</span>'+
-    (scheduleEditing()&&emptyRows.length?'<span><b>Удалить пустые строки</b> — удалить все пустые служебные строки без храма за месяц одним действием.</span>':'')+
+    (scheduleEditing()&&emptyRows.length?'<span><b>Удалить пустые строки</b> — удалить все служебные строки без храма за месяц одним действием, включая «На выбор»; подсказки правил и пустые дни остаются.</span>':'')+
     '<span><b>+ на дате</b> — быстро выбрать тип новой записи.</span>'+
     (config.cloud&&can('calendar')?'<span><b>Перечитать календарь</b> — заново загрузить справочный календарь месяца из базы; график не меняется.</span>':'')+
     (can('generate')?'<span><b>Сформировать месяц…</b> — откроет выбор: добавить недостающие, перезаполнить с нуля или перенести службы из прошлого года; сразу ничего не удаляется.</span>':'')+
@@ -3032,13 +3030,13 @@ async function deleteEntry(id,opts={}){
 }
 async function deleteEmptyRows(){
   if(!scheduleEditing())return;
-  const empty=rowsForMonth().filter(scheduleEntryIsEmpty);
-  if(!empty.length){toast('Пустых строк без храма нет');return;}
+  const empty=rowsForMonth().filter(scheduleEntryWithoutChurch);
+  if(!empty.length){toast('Служебных строк без храма нет');return;}
   const n=empty.length;
-  if(!confirm('Удалить '+n+' '+statsRu(n,'пустую строку','пустые строки','пустых строк')+' без храма за '+monthNames[month-1]+' '+year+'? Это действие нельзя отменить.'))return;
+  if(!confirm('Удалить '+n+' '+statsRu(n,'служебную строку','служебные строки','служебных строк')+' без храма за '+monthNames[month-1]+' '+year+'? В том числе строки «На выбор». Подсказки правил и пустые дни останутся. Это действие нельзя отменить.'))return;
   const ids=new Set(empty.map(e=>e.id)),next=clone();
   next.entries=next.entries.filter(e=>!ids.has(e.id)).map(e=>ids.has(e.parent_id)?{...e,parent_id:null}:e);
-  try{await commit(next);toast('Удалено пустых строк: '+n);}catch(err){error(err);}
+  try{await commit(next);toast('Удалено строк без храма: '+n);}catch(err){error(err);}
 }
 function openHideConfirm(kind,id){
   const what=kind==='day'?'свободный день':'подсказку правила';
