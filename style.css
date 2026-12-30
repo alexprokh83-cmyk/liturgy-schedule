@@ -221,6 +221,15 @@ option.exhausted{color:#9A9FA2}
 .colorcell,.winecell{width:1%;white-space:nowrap}
 .cellinput{font-size:12px;padding:5px 7px;border-radius:7px;background:#FFF}
 .colorinput{width:78px}
+.colorcombo-pop{position:fixed;z-index:70;background:#fff;border:1px solid #C6D9F2;border-radius:12px;box-shadow:0 20px 60px #0A1E3A45;overflow:auto;max-height:340px;padding:5px}
+.colorcombo-pop[hidden]{display:none}
+.color-combo-list{display:grid;gap:2px}
+.color-combo-option{display:flex;align-items:center;gap:9px;width:100%;border:0;background:transparent;border-radius:8px;padding:8px 9px;text-align:left;color:#17365D;cursor:pointer;font:inherit}
+.color-combo-option:hover,.color-combo-option:focus-visible{background:#EDF5FF}
+.color-combo-option.selected{background:#E4F0FF;box-shadow:inset 3px 0 0 #2F6FED}
+.color-combo-option b{min-width:22px;font-size:13px}
+.color-combo-option span{font-size:12px;color:#4D6787}
+.color-combo-option[data-color-pick=""] b{color:#7B8FA8}
 .wineinput{width:58px}
 .statusselect{max-width:150px;padding:4px 8px;border-radius:20px;border:1px solid #C4D8F2;font-size:12px;font-weight:650;background:#E8EEF7;color:#435A78}
 .statusselect.status-confirmed{background:#E0F0E7;border-color:#B7D9C4;color:#24603E}
